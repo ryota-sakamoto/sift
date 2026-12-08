@@ -198,12 +198,7 @@ export function DiscoverPage() {
 
   return (
     <div className="min-h-screen bg-stone-50 text-zinc-900">
-      <TopBar
-        onReroll={handleReroll}
-        onLucky={handleLucky}
-        isLoading={isLoading}
-        isLuckyLoading={isLuckyLoading}
-      />
+      <TopBar />
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         {error && (
@@ -245,7 +240,15 @@ export function DiscoverPage() {
           </div>
         )}
 
-        <FilterBar filters={filters} onChange={handleFilterChange} disabled={isLoading} />
+        <FilterBar
+          filters={filters}
+          onChange={handleFilterChange}
+          onReroll={handleReroll}
+          onLucky={() => void handleLucky()}
+          isLoading={isLoading}
+          isLuckyLoading={isLuckyLoading}
+          disabled={isLoading}
+        />
 
         {isLoading ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
