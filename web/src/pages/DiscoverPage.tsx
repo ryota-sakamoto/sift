@@ -11,8 +11,14 @@ import {
   Skeleton,
   Text,
 } from '@radix-ui/themes';
-import { isTaxonomyTag, type ArticleStatus, type TaxonomyTag } from '@shared/taxonomy';
-import type { Article, EraFilter, LengthFilter, RandomQueryFilters } from '@shared/types';
+import {
+  isEraFilter,
+  isLengthFilter,
+  isTaxonomyTag,
+  type ArticleStatus,
+  type TaxonomyTag,
+} from '@shared/taxonomy';
+import type { Article, RandomQueryFilters } from '@shared/types';
 import { AlertCircle, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -32,22 +38,18 @@ const DEFAULT_FILTERS: RandomQueryFilters = {
 
 const EMPTY_ARTICLES: Article[] = [];
 const EMPTY_EXCLUDE: string[] = [];
-const EMPTY_DISMISSED: Record<string, boolean> = {};
-
-const VALID_LENGTHS: ReadonlySet<LengthFilter> = new Set(['any', 'quick', 'medium', 'deep']);
-const VALID_ERAS: ReadonlySet<EraFilter> = new Set(['any', 'recent', 'classic']);
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 export function parseFiltersFromSearchParams(params: URLSearchParams): RandomQueryFilters {
   const rawTopic = (params.get('topic') ?? params.get('tag') ?? '').trim().toLowerCase();
-  const tag: TaxonomyTag | null = isTaxonomyTag(rawTopic) ? rawTopic : null;
+  const rawLength = (params.get('length') ?? '').trim().toLowerCase();
+  const rawEra = (params.get('era') ?? '').trim().toLowerCase();
 
-  const rawLength = (params.get('length') ?? '').trim().toLowerCase() as LengthFilter;
-  const length: LengthFilter = VALID_LENGTHS.has(rawLength) ? rawLength : DEFAULT_FILTERS.length;
-
-  const rawEra = (params.get('era') ?? '').trim().toLowerCase() as EraFilter;
-  const era: EraFilter = VALID_ERAS.has(rawEra) ? rawEra : DEFAULT_FILTERS.era;
-
-  return { tag, length, era };
+  return {
+    tag: isTaxonomyTag(rawTopic) ? rawTopic : null,
+    length: isLengthFilter(rawLength) ? rawLength : DEFAULT_FILTERS.length,
+    era: isEraFilter(rawEra) ? rawEra : DEFAULT_FILTERS.era,
+  };
 }
 
 export function filtersToSearchParams(filters: RandomQueryFilters): URLSearchParams {
@@ -62,12 +64,7 @@ interface RollState {
   filterKey: string;
   exclude: string[];
   roll: number;
-}
-
-interface DismissedState {
-  filterKey: string;
-  roll: number;
-  items: Record<string, boolean>;
+  dismissedIds: ReadonlySet<string>;
 }
 
 export function DiscoverPage() {
@@ -79,23 +76,17 @@ export function DiscoverPage() {
     filterKey,
     exclude: EMPTY_EXCLUDE,
     roll: 0,
-  });
-  const [dismissedState, setDismissedState] = useState<DismissedState>({
-    filterKey,
-    roll: 0,
-    items: EMPTY_DISMISSED,
+    dismissedIds: EMPTY_ID_SET,
   });
   const [isLuckyLoading, setIsLuckyLoading] = useState(false);
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [luckyNotice, setLuckyNotice] = useState<{ title: string; url: string } | null>(null);
 
-  const activeExclude = rollState.filterKey === filterKey ? rollState.exclude : EMPTY_EXCLUDE;
-  const activeRoll = rollState.filterKey === filterKey ? rollState.roll : 0;
-  const dismissedMap =
-    dismissedState.filterKey === filterKey && dismissedState.roll === activeRoll
-      ? dismissedState.items
-      : EMPTY_DISMISSED;
+  const isCurrentFilter = rollState.filterKey === filterKey;
+  const activeExclude = isCurrentFilter ? rollState.exclude : EMPTY_EXCLUDE;
+  const activeRoll = isCurrentFilter ? rollState.roll : 0;
+  const dismissedIds = isCurrentFilter ? rollState.dismissedIds : EMPTY_ID_SET;
 
   const {
     data,
@@ -124,6 +115,7 @@ export function DiscoverPage() {
         filterKey: nextKey,
         exclude: EMPTY_EXCLUDE,
         roll: prev.filterKey === nextKey ? prev.roll + 1 : 0,
+        dismissedIds: EMPTY_ID_SET,
       }));
       setSearchParams(nextParams);
     },
@@ -137,6 +129,7 @@ export function DiscoverPage() {
       filterKey,
       exclude: articles.map((a) => a.id),
       roll: prev.filterKey === filterKey ? prev.roll + 1 : 1,
+      dismissedIds: EMPTY_ID_SET,
     }));
   }, [filterKey, articles]);
 
@@ -184,16 +177,23 @@ export function DiscoverPage() {
 
       try {
         await updateArticleStatus(id, status);
-        setDismissedState((prev) => {
-          const baseItems =
-            prev.filterKey === filterKey && prev.roll === activeRoll ? prev.items : {};
-          const nextItems = { ...baseItems };
+        setRollState((prev) => {
+          const base =
+            prev.filterKey === filterKey
+              ? prev
+              : {
+                  filterKey,
+                  exclude: EMPTY_EXCLUDE,
+                  roll: 0,
+                  dismissedIds: EMPTY_ID_SET,
+                };
+          const nextDismissed = new Set(base.dismissedIds);
           if (status === 'unread') {
-            delete nextItems[id];
+            nextDismissed.delete(id);
           } else {
-            nextItems[id] = true;
+            nextDismissed.add(id);
           }
-          return { filterKey, roll: activeRoll, items: nextItems };
+          return { ...base, dismissedIds: nextDismissed };
         });
       } catch (err) {
         setActionError(err instanceof Error ? err.message : 'Failed to update article status');
@@ -205,7 +205,7 @@ export function DiscoverPage() {
         });
       }
     },
-    [filterKey, activeRoll],
+    [filterKey],
   );
 
   const handleTagBadgeClick = useCallback(
@@ -400,7 +400,7 @@ export function DiscoverPage() {
                     <ArticleCard
                       key={article.id}
                       article={article}
-                      dismissed={Boolean(dismissedMap[article.id])}
+                      dismissed={dismissedIds.has(article.id)}
                       isUpdating={updatingIds.has(article.id)}
                       onStatusChange={handleStatusChange}
                       onTagClick={handleTagBadgeClick}

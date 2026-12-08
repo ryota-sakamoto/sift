@@ -2,7 +2,7 @@ import type { AdminSourcesResponse, FeedSource } from '@shared/types';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderWithProviders } from '../test-utils';
+import { jsonResponse, renderWithProviders } from '../test-utils';
 import { AdminPage } from './AdminPage';
 
 const INITIAL_SOURCES: FeedSource[] = [
@@ -17,13 +17,6 @@ const INITIAL_RESPONSE: AdminSourcesResponse = {
     articleCountBySource: { 'Kernel Blog': 14 },
   },
 };
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('AdminPage', () => {
   afterEach(() => {

@@ -50,7 +50,7 @@ const TAG_KEYWORDS: Record<TaxonomyTag, RegExp[]> = {
     /\bsqlite\b/i,
     /\bsql\b/i,
     /\bredis\b/i,
-    /\brockdb\b|\brocksdb\b/i,
+    /\brocks?db\b/i,
     /\blsm\b/i,
     /\bb-?tree\b/i,
     /\bmvcc\b/i,
@@ -209,7 +209,7 @@ export function deriveTags(input: TaggingInput): TaxonomyTag[] {
     .toSorted((a, b) => b[1] - a[1])
     .map(([tag]) => tag);
 
-  // 4. Fill remaining slots (or fallback when nothing matched) from per-source default tags
+  // 4. Fall back to per-source default tags when no categories or keywords matched
   const result = ranked.slice(0, MAX_TAGS_PER_ARTICLE);
   if (result.length === 0 && input.sourceTags) {
     for (const tag of input.sourceTags) {

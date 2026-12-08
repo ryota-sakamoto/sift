@@ -333,4 +333,30 @@ describe('Sift API & KV Pool behavior', () => {
     );
     expect(dupRes.status).toBe(409);
   });
+
+  it('batch-syncs pools accurately and rejects invalid query parameters with 400', async () => {
+    const mockKv = new MemoryKVNamespace();
+    const store = new SiftKvStore(mockKv.asKVNamespace());
+
+    const batch = [
+      makeArticle({ id: 'b1', tags: ['linux', 'security'], status: 'unread' }),
+      makeArticle({ id: 'b2', tags: ['linux'], status: 'unread' }),
+      makeArticle({ id: 'b3', tags: ['linux'], status: 'done' }),
+    ];
+    for (const art of batch) {
+      await store.putArticle(art);
+    }
+    await store.syncArticlePools(batch);
+
+    expect(await store.getPool(KV_KEYS.poolDefault)).toEqual(['b1', 'b2']);
+    expect(await store.getPool(KV_KEYS.poolTag('linux'))).toEqual(['b1', 'b2']);
+    expect(await store.getPool(KV_KEYS.poolTag('security'))).toEqual(['b1']);
+
+    const app = createApp();
+    const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
+    const invalidTagRes = await app.request('/api/random?tag=unknown-topic', {}, env);
+    expect(invalidTagRes.status).toBe(400);
+    const invalidLengthRes = await app.request('/api/random?length=marathon', {}, env);
+    expect(invalidLengthRes.status).toBe(400);
+  });
 });

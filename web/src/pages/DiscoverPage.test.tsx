@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderWithProviders } from '../test-utils';
+import { jsonResponse, renderWithProviders } from '../test-utils';
 import { DiscoverPage, filtersToSearchParams, parseFiltersFromSearchParams } from './DiscoverPage';
 
 const MOCK_ARTICLES: Article[] = [
@@ -20,13 +20,6 @@ const MOCK_ARTICLES: Article[] = [
     status: 'unread',
   },
 ];
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 function LocationSearchProbe() {
   const { search } = useLocation();

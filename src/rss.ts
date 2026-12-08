@@ -5,11 +5,14 @@ export interface ParsedFeedItem {
   title: string;
   url: string;
   canonicalUrl: string;
-  publishedAt: string; // ISO date
-  rawHtml: string;
+  publishedAt: string; // ISO 8601 date
   cleanText: string;
   categories: string[];
 }
+
+const SIFT_USER_AGENT = 'SiftArticleRandomizer/1.0 (+https://github.com/ryota-sakamoto/sift)';
+const DEFAULT_ACCEPT_HEADER =
+  'application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8';
 
 const TRACKING_PARAMS = new Set([
   'utm_source',
@@ -25,6 +28,30 @@ const TRACKING_PARAMS = new Set([
   'mc_cid',
   'mc_eid',
 ]);
+
+/**
+ * Fetches a URL with an AbortController timeout and standard Sift request headers.
+ */
+export async function fetchWithTimeout(
+  fetchFn: typeof fetch,
+  url: string,
+  timeoutMs = 8000,
+  accept = DEFAULT_ACCEPT_HEADER,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchFn(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': SIFT_USER_AGENT,
+        Accept: accept,
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Normalizes a URL for deduplication: strips hash, tracking params, trailing slashes, lowercases host.
@@ -43,7 +70,6 @@ export function canonicalizeUrl(rawUrl: string): string {
     }
     url.searchParams.sort();
 
-    // Normalize trailing slash except for root path
     if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
       url.pathname = url.pathname.replace(/\/+$/, '');
     }
@@ -60,12 +86,7 @@ export function canonicalizeUrl(rawUrl: string): string {
 export async function hashArticleId(canonicalUrl: string): Promise<string> {
   const data = new TextEncoder().encode(canonicalUrl);
   const digest = await crypto.subtle.digest('SHA-256', data);
-  const bytes = new Uint8Array(digest);
-  let hex = '';
-  for (let i = 0; i < 8; i++) {
-    hex += bytes[i]!.toString(16).padStart(2, '0');
-  }
-  return hex;
+  return Array.from(new Uint8Array(digest, 0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function unwrapCdata(value: string): string {
@@ -139,13 +160,19 @@ function extractAtomLink(entryBlock: string): string {
   return fallbackHref || decodeHtmlEntities(extractTagContent(entryBlock, ['id']));
 }
 
+function extractRawBodyContent(block: string, isAtom: boolean): string {
+  if (isAtom) {
+    return extractTagContent(block, ['content', 'summary']);
+  }
+  const contentEncoded = extractTagContent(block, ['content:encoded']);
+  const description = extractTagContent(block, ['description', 'summary']);
+  return contentEncoded.length >= description.length ? contentEncoded : description;
+}
+
 function parseIsoDate(rawDate: string): string {
   if (!rawDate) return new Date().toISOString();
   const parsed = Date.parse(rawDate.trim());
-  if (Number.isNaN(parsed)) {
-    return new Date().toISOString();
-  }
-  return new Date(parsed).toISOString();
+  return Number.isNaN(parsed) ? new Date().toISOString() : new Date(parsed).toISOString();
 }
 
 function resolveUrl(candidate: string, baseUrl?: string): string {
@@ -165,65 +192,32 @@ export function parseFeedXml(xml: string, feedUrl?: string): ParsedFeedItem[] {
   if (!xml || typeof xml !== 'string') return [];
 
   const isAtom = /<feed[\s>]/i.test(xml) && /<entry[\s>]/i.test(xml);
+  const itemRegex = isAtom
+    ? /<entry\b[^>]*>([\s\S]*?)<\/entry>/gi
+    : /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   const items: ParsedFeedItem[] = [];
 
-  if (isAtom) {
-    const entryRegex = /<entry\b[^>]*>([\s\S]*?)<\/entry>/gi;
-    let match: RegExpExecArray | null;
-    while ((match = entryRegex.exec(xml)) !== null) {
-      const block = match[1] ?? '';
-      const rawTitle = extractTagContent(block, ['title']);
-      const title = stripHtmlToText(rawTitle);
-      const rawLink = extractAtomLink(block);
-      const url = resolveUrl(rawLink, feedUrl);
-
-      if (!title || !url || !/^https?:\/\//i.test(url)) continue;
-
-      const rawDate = extractTagContent(block, ['published', 'updated', 'dc:date']);
-      const rawContent = extractTagContent(block, ['content', 'summary']);
-      // Atom content may be HTML-escaped inside <content type="html">
-      const decodedHtml = /<[^>]+>/.test(rawContent) ? rawContent : decodeHtmlEntities(rawContent);
-      const cleanText = stripHtmlToText(decodedHtml);
-
-      items.push({
-        title,
-        url,
-        canonicalUrl: canonicalizeUrl(url),
-        publishedAt: parseIsoDate(rawDate),
-        rawHtml: decodedHtml,
-        cleanText,
-        categories: extractCategories(block),
-      });
-    }
-    return items;
-  }
-
-  // RSS 2.0 / RDF <item> elements
-  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   let match: RegExpExecArray | null;
   while ((match = itemRegex.exec(xml)) !== null) {
     const block = match[1] ?? '';
-    const rawTitle = extractTagContent(block, ['title']);
-    const title = stripHtmlToText(rawTitle);
-    const rawLink = decodeHtmlEntities(extractTagContent(block, ['link', 'guid']));
+    const title = stripHtmlToText(extractTagContent(block, ['title']));
+    const rawLink = isAtom
+      ? extractAtomLink(block)
+      : decodeHtmlEntities(extractTagContent(block, ['link', 'guid']));
     const url = resolveUrl(rawLink, feedUrl);
 
     if (!title || !url || !/^https?:\/\//i.test(url)) continue;
 
-    const rawDate = extractTagContent(block, ['pubDate', 'dc:date', 'published', 'updated']);
-    const contentEncoded = extractTagContent(block, ['content:encoded']);
-    const description = extractTagContent(block, ['description', 'summary']);
-    const rawContent = contentEncoded.length >= description.length ? contentEncoded : description;
+    const rawDate = extractTagContent(block, ['pubDate', 'published', 'updated', 'dc:date']);
+    const rawContent = extractRawBodyContent(block, isAtom);
     const decodedHtml = /<[^>]+>/.test(rawContent) ? rawContent : decodeHtmlEntities(rawContent);
-    const cleanText = stripHtmlToText(decodedHtml);
 
     items.push({
       title,
       url,
       canonicalUrl: canonicalizeUrl(url),
       publishedAt: parseIsoDate(rawDate),
-      rawHtml: decodedHtml,
-      cleanText,
+      cleanText: stripHtmlToText(decodedHtml),
       categories: extractCategories(block),
     });
   }
@@ -238,8 +232,7 @@ export function extractFeedTitle(xml: string): string | undefined {
   if (!xml) return undefined;
   const beforeItems = xml.split(/<(?:item|entry)\b/i)[0] ?? xml;
   const raw = extractTagContent(beforeItems, ['title']);
-  const cleaned = stripHtmlToText(raw).trim();
-  return cleaned || undefined;
+  return stripHtmlToText(raw).trim() || undefined;
 }
 
 /**
@@ -294,27 +287,20 @@ export async function validateFeedUrl(
     return { valid: false, error: 'Feed URL must use http:// or https://.' };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
   let response: Response;
   try {
-    response = await fetchFn(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'SiftArticleRandomizer/1.0 (+https://github.com/ryota-sakamoto/sift)',
-        Accept:
-          'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, text/html;q=0.5, */*;q=0.3',
-      },
-    });
+    response = await fetchWithTimeout(
+      fetchFn,
+      url,
+      timeoutMs,
+      'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, text/html;q=0.5, */*;q=0.3',
+    );
   } catch (err) {
     const msg =
       err instanceof Error && err.name === 'AbortError'
         ? `Timed out after ${Math.round(timeoutMs / 1000)}s fetching feed.`
         : `Could not fetch feed: ${err instanceof Error ? err.message : String(err)}`;
     return { valid: false, error: msg };
-  } finally {
-    clearTimeout(timer);
   }
 
   if (!response.ok) {

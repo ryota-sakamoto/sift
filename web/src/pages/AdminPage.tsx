@@ -49,6 +49,7 @@ import {
   triggerIngest,
 } from '../api';
 import { TopBar } from '../components/TopBar';
+import { TopicFilterChips } from '../components/TopicFilterChips';
 
 const EMPTY_SOURCES: FeedSource[] = [];
 const EMPTY_STATS: AdminSourcesStats = {
@@ -58,14 +59,193 @@ const EMPTY_STATS: AdminSourcesStats = {
 };
 const FEEDS_PER_PAGE = 10;
 
+function pluralize(count: number, singular: string): string {
+  return `${count} ${count === 1 ? singular : `${singular}s`}`;
+}
+
 function toggleTagInList(list: TaxonomyTag[], tag: TaxonomyTag): TaxonomyTag[] {
   if (list.includes(tag)) {
     return list.filter((t) => t !== tag);
   }
-  if (list.length >= MAX_TAGS_PER_ARTICLE) {
-    return list;
+  return list.length >= MAX_TAGS_PER_ARTICLE ? list : [...list, tag];
+}
+
+interface FallbackTagPickerProps {
+  selectedTags: TaxonomyTag[];
+  onToggle: (tag: TaxonomyTag) => void;
+  disabled?: boolean;
+}
+
+function FallbackTagPicker({ selectedTags, onToggle, disabled = false }: FallbackTagPickerProps) {
+  return (
+    <Flex gap="1" wrap="wrap">
+      {FIXED_TAXONOMY.map((tag) => {
+        const selected = selectedTags.includes(tag);
+        const maxedOut = !selected && selectedTags.length >= MAX_TAGS_PER_ARTICLE;
+        return (
+          <Button
+            key={tag}
+            type="button"
+            size="1"
+            radius="full"
+            disabled={disabled || maxedOut}
+            variant={selected ? 'solid' : 'soft'}
+            highContrast={selected}
+            onClick={() => onToggle(tag)}
+          >
+            {TAXONOMY_LABELS[tag]}
+          </Button>
+        );
+      })}
+    </Flex>
+  );
+}
+
+interface FeedRowProps {
+  source: FeedSource;
+  articleCount: number;
+  isEditing: boolean;
+  isSaving: boolean;
+  editName: string;
+  editTags: TaxonomyTag[];
+  onEditNameChange: (name: string) => void;
+  onToggleEditTag: (tag: TaxonomyTag) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
+  onSaveEdit: () => void;
+  onRemove: () => void;
+}
+
+function FeedRow({
+  source,
+  articleCount,
+  isEditing,
+  isSaving,
+  editName,
+  editTags,
+  onEditNameChange,
+  onToggleEditTag,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onRemove,
+}: FeedRowProps) {
+  if (isEditing) {
+    return (
+      <Flex direction="column" gap="3" py="3">
+        <Flex direction="column" gap="1">
+          <Text size="1" weight="medium" color="gray">
+            Display Name
+          </Text>
+          <TextField.Root
+            value={editName}
+            onChange={(e) => onEditNameChange(e.target.value)}
+            disabled={isSaving}
+          />
+        </Flex>
+
+        <Flex direction="column" gap="2">
+          <Text size="1" weight="medium" color="gray">
+            Fallback Tags (up to 3)
+          </Text>
+          <FallbackTagPicker
+            selectedTags={editTags}
+            onToggle={onToggleEditTag}
+            disabled={isSaving}
+          />
+        </Flex>
+
+        <Flex align="center" gap="2">
+          <Button
+            type="button"
+            size="1"
+            variant="solid"
+            highContrast
+            disabled={isSaving}
+            onClick={onSaveEdit}
+          >
+            <Check size={13} />
+            {isSaving ? 'Saving…' : 'Save'}
+          </Button>
+          <Button
+            type="button"
+            size="1"
+            variant="outline"
+            disabled={isSaving}
+            onClick={onCancelEdit}
+          >
+            <X size={13} />
+            Cancel
+          </Button>
+        </Flex>
+      </Flex>
+    );
   }
-  return [...list, tag];
+
+  return (
+    <Flex align="center" justify="between" gap="3" py="3" wrap="wrap">
+      <Flex direction="column" gap="1" style={{ minWidth: 0, flex: 1 }}>
+        <Flex align="center" gap="2" wrap="wrap">
+          <Text size="2" weight="medium">
+            {source.name}
+          </Text>
+          <Badge size="1" variant="outline" color="gray">
+            {pluralize(articleCount, 'article')}
+          </Badge>
+          {source.tags?.map((tag) => (
+            <Badge
+              key={tag}
+              size="1"
+              variant="soft"
+              style={{ fontFamily: 'var(--code-font-family)' }}
+            >
+              #{tag}
+            </Badge>
+          ))}
+        </Flex>
+        <RadixLink
+          href={source.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          size="1"
+          color="gray"
+          style={{
+            fontFamily: 'var(--code-font-family)',
+            wordBreak: 'break-all',
+          }}
+        >
+          {source.url}{' '}
+          <ArrowUpRight size={12} style={{ display: 'inline', verticalAlign: '-1px' }} />
+        </RadixLink>
+      </Flex>
+
+      <Flex align="center" gap="2">
+        <Button
+          type="button"
+          size="1"
+          variant="outline"
+          disabled={isSaving}
+          onClick={onStartEdit}
+          title={`Edit ${source.name}`}
+        >
+          <Pencil size={13} />
+          Edit
+        </Button>
+        <Button
+          type="button"
+          size="1"
+          variant="outline"
+          color="red"
+          disabled={isSaving}
+          onClick={onRemove}
+          title={`Remove ${source.name}`}
+        >
+          <Trash2 size={13} />
+          Remove
+        </Button>
+      </Flex>
+    </Flex>
+  );
 }
 
 export function AdminPage() {
@@ -106,6 +286,19 @@ export function AdminPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const errorMessage = actionError ?? (loadError instanceof Error ? loadError.message : null);
 
+  const updateCachedSources = async (nextSources: FeedSource[]) => {
+    await mutate(
+      (prev) => ({
+        sources: nextSources,
+        stats: {
+          ...(prev?.stats ?? EMPTY_STATS),
+          totalFeeds: nextSources.length,
+        },
+      }),
+      { revalidate: false },
+    );
+  };
+
   const handleAddSource = async (event: FormEvent) => {
     event.preventDefault();
     setActionError(null);
@@ -127,16 +320,7 @@ export function AdminPage() {
         url: trimmedUrl,
         ...(newTags.length > 0 ? { tags: newTags } : {}),
       });
-      await mutate(
-        (prev) => ({
-          sources: result.sources,
-          stats: {
-            ...(prev?.stats ?? EMPTY_STATS),
-            totalFeeds: result.sources.length,
-          },
-        }),
-        { revalidate: false },
-      );
+      await updateCachedSources(result.sources);
       setNewName('');
       setNewUrl('');
       setNewTags([]);
@@ -191,13 +375,7 @@ export function AdminPage() {
     setIsSaving(true);
     try {
       const saved = await saveSources(nextSources);
-      await mutate(
-        (prev) => ({
-          sources: saved.sources,
-          stats: prev?.stats ?? { ...EMPTY_STATS, totalFeeds: saved.sources.length },
-        }),
-        { revalidate: false },
-      );
+      await updateCachedSources(saved.sources);
       setEditingUrl(null);
       setFeedUpdatedNotice(
         `Updated "${trimmedName}". Run "Re-tag & Rebuild Pools" above if you want updated tags applied to existing articles.`,
@@ -216,16 +394,7 @@ export function AdminPage() {
     setIsSaving(true);
     try {
       const saved = await saveSources(nextSources);
-      await mutate(
-        (prev) => ({
-          sources: saved.sources,
-          stats: {
-            ...(prev?.stats ?? EMPTY_STATS),
-            totalFeeds: saved.sources.length,
-          },
-        }),
-        { revalidate: false },
-      );
+      await updateCachedSources(saved.sources);
       if (editingUrl === urlToRemove) {
         cancelEditing();
       }
@@ -276,11 +445,10 @@ export function AdminPage() {
       return false;
     }
     if (normalizedSearch) {
-      const matchesName = source.name.toLowerCase().includes(normalizedSearch);
-      const matchesUrl = source.url.toLowerCase().includes(normalizedSearch);
-      if (!matchesName && !matchesUrl) {
-        return false;
-      }
+      return (
+        source.name.toLowerCase().includes(normalizedSearch) ||
+        source.url.toLowerCase().includes(normalizedSearch)
+      );
     }
     return true;
   });
@@ -496,26 +664,11 @@ export function AdminPage() {
                     <Text size="1" weight="medium" color="gray">
                       Fallback Tags (optional, up to 3)
                     </Text>
-                    <Flex gap="1" wrap="wrap">
-                      {FIXED_TAXONOMY.map((tag) => {
-                        const selected = newTags.includes(tag);
-                        const maxedOut = !selected && newTags.length >= MAX_TAGS_PER_ARTICLE;
-                        return (
-                          <Button
-                            key={tag}
-                            type="button"
-                            size="1"
-                            radius="full"
-                            disabled={isSaving || maxedOut}
-                            variant={selected ? 'solid' : 'soft'}
-                            highContrast={selected}
-                            onClick={() => setNewTags((prev) => toggleTagInList(prev, tag))}
-                          >
-                            {TAXONOMY_LABELS[tag]}
-                          </Button>
-                        );
-                      })}
-                    </Flex>
+                    <FallbackTagPicker
+                      selectedTags={newTags}
+                      onToggle={(tag) => setNewTags((prev) => toggleTagInList(prev, tag))}
+                      disabled={isSaving}
+                    />
                   </Flex>
 
                   <Box pt="1">
@@ -545,10 +698,10 @@ export function AdminPage() {
                 </Heading>
                 <Flex align="center" gap="2">
                   <Badge size="1" variant="soft">
-                    {sources.length} {sources.length === 1 ? 'feed' : 'feeds'}
+                    {pluralize(sources.length, 'feed')}
                   </Badge>
                   <Badge size="1" variant="outline">
-                    {stats.totalArticles} {stats.totalArticles === 1 ? 'article' : 'articles'}
+                    {pluralize(stats.totalArticles, 'article')}
                   </Badge>
                 </Flex>
               </Flex>
@@ -625,38 +778,13 @@ export function AdminPage() {
                     </Flex>
 
                     <Flex align="center" gap="1" wrap="wrap">
-                      <Button
-                        type="button"
-                        size="1"
-                        radius="full"
-                        variant={feedTagFilter === null ? 'solid' : 'soft'}
-                        highContrast={feedTagFilter === null}
-                        onClick={() => {
-                          setFeedTagFilter(null);
+                      <TopicFilterChips
+                        selectedTag={feedTagFilter}
+                        onSelect={(tag) => {
+                          setFeedTagFilter(tag);
                           setFeedPage(1);
                         }}
-                      >
-                        All
-                      </Button>
-                      {FIXED_TAXONOMY.map((tag) => {
-                        const active = feedTagFilter === tag;
-                        return (
-                          <Button
-                            key={tag}
-                            type="button"
-                            size="1"
-                            radius="full"
-                            variant={active ? 'solid' : 'soft'}
-                            highContrast={active}
-                            onClick={() => {
-                              setFeedTagFilter(active ? null : tag);
-                              setFeedPage(1);
-                            }}
-                          >
-                            {TAXONOMY_LABELS[tag]}
-                          </Button>
-                        );
-                      })}
+                      />
                     </Flex>
                   </Flex>
 
@@ -671,149 +799,27 @@ export function AdminPage() {
                   ) : (
                     <>
                       <Flex direction="column">
-                        {paginatedSources.map((source, idx) => {
-                          const isEditing = editingUrl === source.url;
-                          const articleCount = stats.articleCountBySource[source.name] ?? 0;
-
-                          return (
-                            <Fragment key={source.url}>
-                              {idx > 0 && <Separator size="4" />}
-                              {isEditing ? (
-                                <Flex direction="column" gap="3" py="3">
-                                  <Flex direction="column" gap="1">
-                                    <Text size="1" weight="medium" color="gray">
-                                      Display Name
-                                    </Text>
-                                    <TextField.Root
-                                      value={editName}
-                                      onChange={(e) => setEditName(e.target.value)}
-                                      disabled={isSaving}
-                                    />
-                                  </Flex>
-
-                                  <Flex direction="column" gap="2">
-                                    <Text size="1" weight="medium" color="gray">
-                                      Fallback Tags (up to 3)
-                                    </Text>
-                                    <Flex gap="1" wrap="wrap">
-                                      {FIXED_TAXONOMY.map((tag) => {
-                                        const selected = editTags.includes(tag);
-                                        const maxedOut =
-                                          !selected && editTags.length >= MAX_TAGS_PER_ARTICLE;
-                                        return (
-                                          <Button
-                                            key={tag}
-                                            type="button"
-                                            size="1"
-                                            radius="full"
-                                            disabled={isSaving || maxedOut}
-                                            variant={selected ? 'solid' : 'soft'}
-                                            highContrast={selected}
-                                            onClick={() =>
-                                              setEditTags((prev) => toggleTagInList(prev, tag))
-                                            }
-                                          >
-                                            {TAXONOMY_LABELS[tag]}
-                                          </Button>
-                                        );
-                                      })}
-                                    </Flex>
-                                  </Flex>
-
-                                  <Flex align="center" gap="2">
-                                    <Button
-                                      type="button"
-                                      size="1"
-                                      variant="solid"
-                                      highContrast
-                                      disabled={isSaving}
-                                      onClick={() => void handleSaveEdit(source.url)}
-                                    >
-                                      <Check size={13} />
-                                      {isSaving ? 'Saving…' : 'Save'}
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="1"
-                                      variant="outline"
-                                      disabled={isSaving}
-                                      onClick={cancelEditing}
-                                    >
-                                      <X size={13} />
-                                      Cancel
-                                    </Button>
-                                  </Flex>
-                                </Flex>
-                              ) : (
-                                <Flex align="center" justify="between" gap="3" py="3" wrap="wrap">
-                                  <Flex direction="column" gap="1" style={{ minWidth: 0, flex: 1 }}>
-                                    <Flex align="center" gap="2" wrap="wrap">
-                                      <Text size="2" weight="medium">
-                                        {source.name}
-                                      </Text>
-                                      <Badge size="1" variant="outline" color="gray">
-                                        {articleCount} {articleCount === 1 ? 'article' : 'articles'}
-                                      </Badge>
-                                      {source.tags?.map((tag) => (
-                                        <Badge
-                                          key={tag}
-                                          size="1"
-                                          variant="soft"
-                                          style={{ fontFamily: 'var(--code-font-family)' }}
-                                        >
-                                          #{tag}
-                                        </Badge>
-                                      ))}
-                                    </Flex>
-                                    <RadixLink
-                                      href={source.url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      size="1"
-                                      color="gray"
-                                      style={{
-                                        fontFamily: 'var(--code-font-family)',
-                                        wordBreak: 'break-all',
-                                      }}
-                                    >
-                                      {source.url}{' '}
-                                      <ArrowUpRight
-                                        size={12}
-                                        style={{ display: 'inline', verticalAlign: '-1px' }}
-                                      />
-                                    </RadixLink>
-                                  </Flex>
-
-                                  <Flex align="center" gap="2">
-                                    <Button
-                                      type="button"
-                                      size="1"
-                                      variant="outline"
-                                      disabled={isSaving}
-                                      onClick={() => startEditing(source)}
-                                      title={`Edit ${source.name}`}
-                                    >
-                                      <Pencil size={13} />
-                                      Edit
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="1"
-                                      variant="outline"
-                                      color="red"
-                                      disabled={isSaving}
-                                      onClick={() => void handleRemoveSource(source.url)}
-                                      title={`Remove ${source.name}`}
-                                    >
-                                      <Trash2 size={13} />
-                                      Remove
-                                    </Button>
-                                  </Flex>
-                                </Flex>
-                              )}
-                            </Fragment>
-                          );
-                        })}
+                        {paginatedSources.map((source, idx) => (
+                          <Fragment key={source.url}>
+                            {idx > 0 && <Separator size="4" />}
+                            <FeedRow
+                              source={source}
+                              articleCount={stats.articleCountBySource[source.name] ?? 0}
+                              isEditing={editingUrl === source.url}
+                              isSaving={isSaving}
+                              editName={editName}
+                              editTags={editTags}
+                              onEditNameChange={setEditName}
+                              onToggleEditTag={(tag) =>
+                                setEditTags((prev) => toggleTagInList(prev, tag))
+                              }
+                              onStartEdit={() => startEditing(source)}
+                              onCancelEdit={cancelEditing}
+                              onSaveEdit={() => void handleSaveEdit(source.url)}
+                              onRemove={() => void handleRemoveSource(source.url)}
+                            />
+                          </Fragment>
+                        ))}
                       </Flex>
 
                       {/* Pagination Footer */}

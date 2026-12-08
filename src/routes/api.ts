@@ -8,8 +8,8 @@ import {
   updateStatusBodySchema,
   validateSourceBodySchema,
 } from '../../shared/schemas';
-import { FIXED_TAXONOMY, isTaxonomyTag, type TaxonomyTag } from '../../shared/taxonomy';
-import type { EraFilter, FeedSource, LengthFilter } from '../../shared/types';
+import { FIXED_TAXONOMY } from '../../shared/taxonomy';
+import type { FeedSource } from '../../shared/types';
 import { runBackfill, runIngestion, type IngestDependencies } from '../ingest';
 import { SiftKvStore } from '../kv';
 import { canonicalizeUrl, validateFeedUrl } from '../rss';
@@ -35,6 +35,14 @@ function formatZodError(
   return undefined;
 }
 
+function extractHostname(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, '');
+  } catch {
+    return rawUrl;
+  }
+}
+
 export function createApiRouter(overrides: ApiRouteOverrides = {}) {
   return new Hono<{ Bindings: Env }>()
     .get('/health', (c) => {
@@ -42,32 +50,9 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
     })
     .get('/random', zValidator('query', randomQuerySchema, formatZodError), async (c) => {
       const query = c.req.valid('query');
-
-      const count =
-        query.count !== undefined && query.count !== ''
-          ? Math.min(5, Math.max(1, Number.parseInt(query.count, 10)))
-          : 3;
-
-      const rawTag = query.tag?.trim().toLowerCase() ?? '';
-      const tag: TaxonomyTag | null =
-        rawTag && rawTag !== 'all' && rawTag !== 'any' && isTaxonomyTag(rawTag) ? rawTag : null;
-
-      const length = (query.length?.trim().toLowerCase() || 'any') as LengthFilter;
-      const era = (query.era?.trim().toLowerCase() || 'any') as EraFilter;
-      const excludeIds = new Set(
-        (query.exclude ?? '')
-          .split(',')
-          .map((id) => id.trim())
-          .filter(Boolean),
-      );
-
       const store = new SiftKvStore(c.env.SIFT_KV);
       const result = await store.drawRandomArticles({
-        count,
-        tag,
-        length,
-        era,
-        excludeIds,
+        ...query,
         nowMs: overrides.now?.(),
         rng: overrides.rng,
       });
@@ -129,10 +114,7 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
       async (c) => {
         const { url } = c.req.valid('json');
         const result = await validateFeedUrl(url, overrides.validateFetchFn);
-        if (!result.valid) {
-          return c.json(result, 422);
-        }
-        return c.json(result, 200);
+        return c.json(result, result.valid ? 200 : 422);
       },
     )
     .post('/admin/sources', zValidator('json', addSourceBodySchema, formatZodError), async (c) => {
@@ -156,15 +138,7 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
         );
       }
 
-      const fallbackHost = (() => {
-        try {
-          return new URL(url).hostname.replace(/^www\./, '');
-        } catch {
-          return url;
-        }
-      })();
-
-      const name = rawName || validation.feedTitle || fallbackHost;
+      const name = rawName || validation.feedTitle || extractHostname(url);
       const source: FeedSource = tags && tags.length > 0 ? { name, url, tags } : { name, url };
       const sources = [...existing, source];
       await store.putSources(sources);
@@ -183,17 +157,10 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
       );
     })
     .put('/admin/sources', zValidator('json', putSourcesBodySchema, formatZodError), async (c) => {
-      const body = c.req.valid('json');
-      const list = Array.isArray(body) ? body : body.sources;
-      const validated: FeedSource[] = list.map((item) =>
-        item.tags && item.tags.length > 0
-          ? { name: item.name, url: item.url, tags: item.tags }
-          : { name: item.name, url: item.url },
-      );
-
+      const sources = c.req.valid('json');
       const store = new SiftKvStore(c.env.SIFT_KV);
-      await store.putSources(validated);
-      return c.json({ sources: validated }, 200);
+      await store.putSources(sources);
+      return c.json({ sources }, 200);
     });
 }
 

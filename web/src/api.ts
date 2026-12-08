@@ -84,7 +84,7 @@ export async function saveSources(sources: FeedSource[]) {
 
 export async function triggerIngest(maxNewPerRun?: number) {
   const res = await apiClient.admin.ingest.$post({
-    json: maxNewPerRun ? { maxNewPerRun } : {},
+    json: maxNewPerRun !== undefined ? { maxNewPerRun } : {},
   });
   if (!res.ok) throw await parseError(res);
   return res.json();

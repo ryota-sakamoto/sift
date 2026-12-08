@@ -1,7 +1,7 @@
 import { Button, Card, Flex, Kbd, SegmentedControl, Separator, Text } from '@radix-ui/themes';
-import { FIXED_TAXONOMY, TAXONOMY_LABELS, type TaxonomyTag } from '@shared/taxonomy';
 import type { EraFilter, LengthFilter, RandomQueryFilters } from '@shared/types';
 import { RefreshCw, Sparkles } from 'lucide-react';
+import { TopicFilterChips } from './TopicFilterChips';
 
 interface FilterBarProps {
   filters: RandomQueryFilters;
@@ -26,6 +26,8 @@ const ERA_OPTIONS: Array<{ value: EraFilter; label: string }> = [
   { value: 'classic', label: 'Classic' },
 ];
 
+const LABEL_STYLE = { textTransform: 'uppercase', letterSpacing: '0.06em' } as const;
+
 export function FilterBar({
   filters,
   onChange,
@@ -35,53 +37,19 @@ export function FilterBar({
   isLuckyLoading = false,
   disabled = false,
 }: FilterBarProps) {
-  const selectTag = (tag: TaxonomyTag | null) => {
-    if (filters.tag === tag) return;
-    onChange({ ...filters, tag });
-  };
-
   return (
     <Card size="2" variant="surface">
       <Flex direction="column" gap="3" aria-label="Article filters">
         {/* Topic Chips */}
         <Flex align="center" gap="1" wrap="wrap">
-          <Text
-            size="1"
-            weight="medium"
-            color="gray"
-            mr="2"
-            style={{ textTransform: 'uppercase', letterSpacing: '0.06em' }}
-          >
+          <Text size="1" weight="medium" color="gray" mr="2" style={LABEL_STYLE}>
             Topic
           </Text>
-          <Button
-            type="button"
-            size="1"
-            radius="full"
+          <TopicFilterChips
+            selectedTag={filters.tag}
+            onSelect={(tag) => onChange({ ...filters, tag })}
             disabled={disabled}
-            variant={filters.tag === null ? 'solid' : 'soft'}
-            highContrast={filters.tag === null}
-            onClick={() => selectTag(null)}
-          >
-            All
-          </Button>
-          {FIXED_TAXONOMY.map((tag) => {
-            const active = filters.tag === tag;
-            return (
-              <Button
-                key={tag}
-                type="button"
-                size="1"
-                radius="full"
-                disabled={disabled}
-                variant={active ? 'solid' : 'soft'}
-                highContrast={active}
-                onClick={() => selectTag(active ? null : tag)}
-              >
-                {TAXONOMY_LABELS[tag]}
-              </Button>
-            );
-          })}
+          />
         </Flex>
 
         <Separator size="4" />
@@ -90,12 +58,7 @@ export function FilterBar({
         <Flex align="center" justify="between" gap="4" wrap="wrap">
           <Flex align="center" gap="4" wrap="wrap">
             <Flex align="center" gap="2">
-              <Text
-                size="1"
-                weight="medium"
-                color="gray"
-                style={{ textTransform: 'uppercase', letterSpacing: '0.06em' }}
-              >
+              <Text size="1" weight="medium" color="gray" style={LABEL_STYLE}>
                 Length
               </Text>
               <SegmentedControl.Root
@@ -112,12 +75,7 @@ export function FilterBar({
             </Flex>
 
             <Flex align="center" gap="2">
-              <Text
-                size="1"
-                weight="medium"
-                color="gray"
-                style={{ textTransform: 'uppercase', letterSpacing: '0.06em' }}
-              >
+              <Text size="1" weight="medium" color="gray" style={LABEL_STYLE}>
                 Era
               </Text>
               <SegmentedControl.Root

@@ -1,4 +1,6 @@
-import type { ArticleStatus, TaxonomyTag } from './taxonomy';
+import type { ArticleStatus, EraFilter, LengthFilter, TaxonomyTag } from './taxonomy';
+
+export type { EraFilter, LengthFilter };
 
 export interface Article {
   id: string;
@@ -18,9 +20,6 @@ export interface FeedSource {
   url: string;
   tags?: TaxonomyTag[];
 }
-
-export type LengthFilter = 'any' | 'quick' | 'medium' | 'deep';
-export type EraFilter = 'any' | 'recent' | 'classic';
 
 export interface RandomQueryFilters {
   tag: TaxonomyTag | null;

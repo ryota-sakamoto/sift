@@ -37,6 +37,14 @@ function readStoredPreference(): ThemePreference {
   }
 }
 
+function saveStoredPreference(value: ThemePreference): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, value);
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
 function subscribeSystemDark(callback: () => void): () => void {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return () => {};
@@ -68,21 +76,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setPreference = useCallback((next: ThemePreference) => {
     setPreferenceState(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // Ignore storage errors in restricted environments
-    }
+    saveStoredPreference(next);
   }, []);
 
   const cyclePreference = useCallback(() => {
     setPreferenceState((prev) => {
       const next = nextPreference(prev);
-      try {
-        window.localStorage.setItem(STORAGE_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
+      saveStoredPreference(next);
       return next;
     });
   }, []);

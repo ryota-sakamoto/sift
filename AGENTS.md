@@ -8,9 +8,9 @@ Minimalist personal technical article randomizer deployed as a single Cloudflare
 
 ## Repository Layout
 
-- `shared/` — Types and fixed tag taxonomy shared by Worker and frontend (`@shared/*` alias).
+- `shared/` — Types, Zod request schemas/transforms (`shared/schemas.ts`), and fixed tag/filter taxonomy (`shared/taxonomy.ts`) shared by Worker and frontend (`@shared/*` alias).
 - `src/` — Cloudflare Worker backend (Hono routes, KV store, RSS/Atom parser, HTML text cleaner, deterministic keyword/category tagger, ingestion/backfill pipelines, cron handler) and colocated `*.test.ts` Vitest tests (`src/test-utils/mock-kv.ts` for the in-memory `KVNamespace` mock).
-- `web/` — React 19 + TypeScript + Vite + React Router + Radix Themes (`@radix-ui/themes`) frontend (colocate frontend tests as `*.test.ts` / `*.test.tsx`).
+- `web/` — React 19 + TypeScript + Vite + React Router + SWR + Hono RPC client (`hc<ApiAppType>`) + Radix Themes (`@radix-ui/themes`) frontend (colocate frontend tests as `*.test.ts` / `*.test.tsx`).
 
 ## Commands
 
@@ -43,7 +43,7 @@ Always run `npm run fmt && npm run check` before finishing changes.
 - `pool:default` — Eligible article IDs (`status === "unread"`).
 - `pool:tag:{tag}` — Eligible article IDs per tag in `FIXED_TAXONOMY`.
 - `sources:config` — JSON array of `{ name, url, tags? }` RSS/Atom feeds.
-- Any mutation to an article's `status` or `tags` must keep `pool:default` and `pool:tag:{tag}` in sync (via `SiftKvStore.syncArticlePools` or `rebuildAllPools`).
+- Any mutation to an article's `status` or `tags` must keep `pool:default` and `pool:tag:{tag}` in sync (via `SiftKvStore.syncArticlePools`—which accepts a single `Article` or an `Article[]` batch so ingestion writes each pool key at most once—or `rebuildAllPools`).
 
 ### Tagging & Taxonomy
 
@@ -53,7 +53,7 @@ Always run `npm run fmt && npm run check` before finishing changes.
 
 ### Frontend UX Rules (`web/`)
 
-- Keep the UI distraction-free: **no pagination, no infinite scroll, no unread count badges**.
+- Keep the Discover UI distraction-free: **no pagination, no infinite scroll, no unread count badges**.
 - Main grid displays 3 cards at a time; changing any filter (`Topic`, `Length`, `Era`) triggers an immediate reroll and updates the URL query string.
 - Keyboard shortcut `r` triggers Reroll in Discover view (ignored when typing in inputs or with modifier keys).
 - Prefer avoiding duplicate `sourceName` in a single random batch when possible.

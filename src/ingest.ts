@@ -1,6 +1,6 @@
 import type { Article, BackfillSummary, IngestSummary } from '../shared/types';
 import { SiftKvStore } from './kv';
-import { hashArticleId, parseFeedXml } from './rss';
+import { fetchWithTimeout, hashArticleId, parseFeedXml } from './rss';
 import { deriveTags } from './tagger';
 import {
   buildRawExcerpt,
@@ -17,27 +17,6 @@ export interface IngestDependencies {
 }
 
 const MIN_FEED_TEXT_CHARS_FOR_SKIP_PAGE_FETCH = 450;
-
-async function fetchWithTimeout(
-  fetchFn: typeof fetch,
-  url: string,
-  timeoutMs = 8000,
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetchFn(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'SiftArticleRandomizer/1.0 (+https://github.com/ryota-sakamoto/sift)',
-        Accept:
-          'application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8',
-      },
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /**
  * Fetches all configured RSS/Atom feeds, deduplicates by canonical URL hash,
@@ -66,83 +45,86 @@ export async function runIngestion(
     skippedExisting: 0,
     errors: [],
   };
+  const addedArticles: Article[] = [];
 
-  for (const source of sources) {
-    if (summary.newArticlesAdded >= maxNewPerRun) break;
-
-    let xml = '';
-    try {
-      const response = await fetchWithTimeout(fetchFn, source.url, 10000);
-      if (!response.ok) {
-        summary.errors.push(`${source.name}: HTTP ${response.status} fetching feed`);
-        continue;
-      }
-      xml = await response.text();
-      summary.sourcesProcessed++;
-    } catch (err) {
-      summary.errors.push(`${source.name}: ${err instanceof Error ? err.message : String(err)}`);
-      continue;
-    }
-
-    const items = parseFeedXml(xml, source.url);
-    summary.itemsDiscovered += items.length;
-
-    for (const item of items) {
+  try {
+    for (const source of sources) {
       if (summary.newArticlesAdded >= maxNewPerRun) break;
 
-      const id = await hashArticleId(item.canonicalUrl);
-      const existing = await store.getArticle(id);
-      if (existing) {
-        summary.skippedExisting++;
+      let xml = '';
+      try {
+        const response = await fetchWithTimeout(fetchFn, source.url, 10000);
+        if (!response.ok) {
+          summary.errors.push(`${source.name}: HTTP ${response.status} fetching feed`);
+          continue;
+        }
+        xml = await response.text();
+        summary.sourcesProcessed++;
+      } catch (err) {
+        summary.errors.push(`${source.name}: ${err instanceof Error ? err.message : String(err)}`);
         continue;
       }
 
-      // Extract clean text from feed item; if the feed only gave a short teaser, try fetching the full HTML
-      let fullText = item.cleanText;
-      if (fetchFullPageWhenShort && fullText.length < MIN_FEED_TEXT_CHARS_FOR_SKIP_PAGE_FETCH) {
-        try {
-          const pageRes = await fetchWithTimeout(fetchFn, item.url, 6000);
-          if (pageRes.ok) {
-            const contentType = pageRes.headers.get('content-type') ?? '';
-            if (contentType.includes('text/html') || contentType.includes('application/xhtml')) {
-              const html = await pageRes.text();
-              const extracted = extractMainTextFromHtml(html);
-              if (extracted.length > fullText.length) {
-                fullText = extracted;
+      const items = parseFeedXml(xml, source.url);
+      summary.itemsDiscovered += items.length;
+
+      for (const item of items) {
+        if (summary.newArticlesAdded >= maxNewPerRun) break;
+
+        const id = await hashArticleId(item.canonicalUrl);
+        const existing = await store.getArticle(id);
+        if (existing) {
+          summary.skippedExisting++;
+          continue;
+        }
+
+        // If the feed only included a short teaser, attempt to fetch the full HTML article
+        let fullText = item.cleanText;
+        if (fetchFullPageWhenShort && fullText.length < MIN_FEED_TEXT_CHARS_FOR_SKIP_PAGE_FETCH) {
+          try {
+            const pageRes = await fetchWithTimeout(fetchFn, item.url, 6000);
+            if (pageRes.ok) {
+              const contentType = pageRes.headers.get('content-type') ?? '';
+              if (contentType.includes('text/html') || contentType.includes('application/xhtml')) {
+                const extracted = extractMainTextFromHtml(await pageRes.text());
+                if (extracted.length > fullText.length) {
+                  fullText = extracted;
+                }
               }
             }
+          } catch {
+            // Non-fatal: continue with whatever excerpt the RSS feed provided
           }
-        } catch {
-          // Non-fatal: continue with whatever excerpt the RSS feed provided
         }
+
+        const textOrTitle = fullText || item.title;
+        const rawExcerpt = buildRawExcerpt(textOrTitle);
+        const article: Article = {
+          id,
+          sourceName: source.name,
+          title: item.title,
+          url: item.canonicalUrl,
+          publishedAt: item.publishedAt,
+          rawExcerpt,
+          readingTimeMin: estimateReadingTimeMin(textOrTitle),
+          summaryOneLiner: extractSummarySnippet(fullText, item.title),
+          tags: deriveTags({
+            title: item.title,
+            rawExcerpt,
+            categories: item.categories,
+            sourceTags: source.tags,
+          }),
+          status: 'unread',
+        };
+
+        await store.putArticle(article);
+        addedArticles.push(article);
+        summary.newArticlesAdded++;
       }
-
-      const rawExcerpt = buildRawExcerpt(fullText || item.title);
-      const readingTimeMin = estimateReadingTimeMin(fullText || item.title);
-      const summaryOneLiner = extractSummarySnippet(fullText, item.title);
-      const tags = deriveTags({
-        title: item.title,
-        rawExcerpt,
-        categories: item.categories,
-        sourceTags: source.tags,
-      });
-
-      const article: Article = {
-        id,
-        sourceName: source.name,
-        title: item.title,
-        url: item.canonicalUrl,
-        publishedAt: item.publishedAt,
-        rawExcerpt,
-        readingTimeMin,
-        summaryOneLiner,
-        tags,
-        status: 'unread',
-      };
-
-      await store.putArticle(article);
-      await store.syncArticlePools(article);
-      summary.newArticlesAdded++;
+    }
+  } finally {
+    if (addedArticles.length > 0) {
+      await store.syncArticlePools(addedArticles);
     }
   }
 
@@ -155,12 +137,14 @@ export async function runIngestion(
  */
 export async function runBackfill(env: Env): Promise<BackfillSummary> {
   const store = new SiftKvStore(env.SIFT_KV);
-  const sources = await store.getSources();
+  const [sources, existingArticles] = await Promise.all([
+    store.getSources(),
+    store.listAllArticles(),
+  ]);
   const sourceTagsByName = new Map(sources.map((s) => [s.name, s.tags]));
 
-  const ids = await store.listAllArticleIds();
   const summary: BackfillSummary = {
-    scanned: 0,
+    scanned: existingArticles.length,
     updated: 0,
     poolsRebuilt: false,
     errors: [],
@@ -168,11 +152,7 @@ export async function runBackfill(env: Env): Promise<BackfillSummary> {
 
   const allArticles: Article[] = [];
 
-  for (const id of ids) {
-    const article = await store.getArticle(id);
-    if (!article) continue;
-    summary.scanned++;
-
+  for (const article of existingArticles) {
     const nextTags = deriveTags({
       title: article.title,
       rawExcerpt: article.rawExcerpt,

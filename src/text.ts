@@ -59,23 +59,23 @@ export function stripHtmlToText(html: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+const MAIN_CONTENT_PATTERNS = [
+  /<article\b[^>]*>([\s\S]*?)<\/article>/i,
+  /<main\b[^>]*>([\s\S]*?)<\/main>/i,
+] as const;
+
 /**
  * Extracts the main textual content from an HTML document, preferring <article> or <main> if present.
  */
 export function extractMainTextFromHtml(html: string): string {
   if (!html) return '';
-  const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
-  if (articleMatch?.[1]) {
-    const extracted = stripHtmlToText(articleMatch[1]);
-    if (extracted.length >= 250) {
-      return extracted;
-    }
-  }
-  const mainMatch = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
-  if (mainMatch?.[1]) {
-    const extracted = stripHtmlToText(mainMatch[1]);
-    if (extracted.length >= 250) {
-      return extracted;
+  for (const pattern of MAIN_CONTENT_PATTERNS) {
+    const match = html.match(pattern);
+    if (match?.[1]) {
+      const extracted = stripHtmlToText(match[1]);
+      if (extracted.length >= 250) {
+        return extracted;
+      }
     }
   }
   const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
@@ -109,7 +109,7 @@ export function extractSummarySnippet(
   if (!normalized) return fallbackTitle;
   if (normalized.length <= maxChars) return normalized;
 
-  // Prefer ending cleanly on a sentence boundary within [80, maxChars]
+  // Prefer ending cleanly on a sentence boundary within [70, maxChars]
   const windowText = normalized.slice(0, maxChars);
   const sentenceMatches = [...windowText.matchAll(/[.!?](?:\s|$)/g)];
   const lastSentenceEnd = sentenceMatches.at(-1)?.index;

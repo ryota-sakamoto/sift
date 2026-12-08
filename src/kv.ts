@@ -90,32 +90,7 @@ export class SiftKvStore {
   }
 
   /**
-   * Computes total stored article count and per-source article counts for admin visibility.
-   */
-  async getArticleStatsBySource(): Promise<{
-    totalArticles: number;
-    articleCountBySource: Record<string, number>;
-  }> {
-    const ids = await this.listAllArticleIds();
-    const articleCountBySource: Record<string, number> = {};
-    let totalArticles = 0;
-
-    const batchSize = 25;
-    for (let i = 0; i < ids.length; i += batchSize) {
-      const chunk = ids.slice(i, i + batchSize);
-      const fetched = await Promise.all(chunk.map((id) => this.getArticle(id)));
-      for (const art of fetched) {
-        if (!art) continue;
-        totalArticles++;
-        articleCountBySource[art.sourceName] = (articleCountBySource[art.sourceName] ?? 0) + 1;
-      }
-    }
-
-    return { totalArticles, articleCountBySource };
-  }
-
-  /**
-   * Lists every stored Article object by paginating through `article:` KV keys.
+   * Lists every stored Article ID by paginating through `article:` KV keys.
    */
   async listAllArticleIds(): Promise<string[]> {
     const ids: string[] = [];
@@ -135,71 +110,120 @@ export class SiftKvStore {
   }
 
   /**
-   * Syncs a single article's presence across `pool:default` and `pool:tag:{tag}`.
+   * Loads all stored Article objects in parallel batches.
    */
-  async syncArticlePools(article: Article, previousTags: TaxonomyTag[] = []): Promise<void> {
-    const eligible = isArticleEligibleForPool(article);
-    const affectedTags = new Set<TaxonomyTag>([...previousTags, ...article.tags]);
+  async listAllArticles(batchSize = 25): Promise<Article[]> {
+    const ids = await this.listAllArticleIds();
+    const articles: Article[] = [];
 
-    const poolUpdates: Promise<void>[] = [];
-
-    // Update pool:default
-    poolUpdates.push(
-      (async () => {
-        const pool = await this.getPool(KV_KEYS.poolDefault);
-        const has = pool.includes(article.id);
-        if (eligible && !has) {
-          await this.putPool(KV_KEYS.poolDefault, [...pool, article.id]);
-        } else if (!eligible && has) {
-          await this.putPool(
-            KV_KEYS.poolDefault,
-            pool.filter((id) => id !== article.id),
-          );
-        }
-      })(),
-    );
-
-    // Update pool:tag:{tag} for every relevant tag
-    for (const tag of affectedTags) {
-      const shouldBeInTagPool = eligible && article.tags.includes(tag);
-      const key = KV_KEYS.poolTag(tag);
-      poolUpdates.push(
-        (async () => {
-          const pool = await this.getPool(key);
-          const has = pool.includes(article.id);
-          if (shouldBeInTagPool && !has) {
-            await this.putPool(key, [...pool, article.id]);
-          } else if (!shouldBeInTagPool && has) {
-            await this.putPool(
-              key,
-              pool.filter((id) => id !== article.id),
-            );
-          }
-        })(),
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const fetched = await Promise.all(
+        ids.slice(i, i + batchSize).map((id) => this.getArticle(id)),
       );
+      for (const article of fetched) {
+        if (article) articles.push(article);
+      }
     }
 
-    await Promise.all(poolUpdates);
+    return articles;
+  }
+
+  /**
+   * Computes total stored article count and per-source article counts for admin visibility.
+   */
+  async getArticleStatsBySource(): Promise<{
+    totalArticles: number;
+    articleCountBySource: Record<string, number>;
+  }> {
+    const articles = await this.listAllArticles();
+    const articleCountBySource: Record<string, number> = {};
+
+    for (const art of articles) {
+      articleCountBySource[art.sourceName] = (articleCountBySource[art.sourceName] ?? 0) + 1;
+    }
+
+    return { totalArticles: articles.length, articleCountBySource };
+  }
+
+  private async syncPoolKey(
+    key: string,
+    addIds: ReadonlySet<string>,
+    removeIds: ReadonlySet<string>,
+  ): Promise<void> {
+    if (addIds.size === 0 && removeIds.size === 0) return;
+
+    const pool = await this.getPool(key);
+    const next = pool.filter((id) => !removeIds.has(id));
+    const existing = new Set(next);
+
+    for (const id of addIds) {
+      if (!existing.has(id)) {
+        existing.add(id);
+        next.push(id);
+      }
+    }
+
+    if (next.length !== pool.length || next.some((id, idx) => pool[idx] !== id)) {
+      await this.putPool(key, next);
+    }
+  }
+
+  /**
+   * Syncs one or more articles across `pool:default` and affected `pool:tag:{tag}` keys
+   * using at most one KV read and one KV write per pool.
+   */
+  async syncArticlePools(
+    input: Article | Article[],
+    previousTags: TaxonomyTag[] = [],
+  ): Promise<void> {
+    const articles = Array.isArray(input) ? input : [input];
+    if (articles.length === 0) return;
+
+    const defaultAdd = new Set<string>();
+    const defaultRemove = new Set<string>();
+    const affectedTags = new Set<TaxonomyTag>(previousTags);
+
+    for (const article of articles) {
+      if (isArticleEligibleForPool(article)) {
+        defaultAdd.add(article.id);
+        defaultRemove.delete(article.id);
+      } else {
+        defaultRemove.add(article.id);
+        defaultAdd.delete(article.id);
+      }
+      for (const tag of article.tags) {
+        affectedTags.add(tag);
+      }
+    }
+
+    const updates: Promise<void>[] = [
+      this.syncPoolKey(KV_KEYS.poolDefault, defaultAdd, defaultRemove),
+    ];
+
+    for (const tag of affectedTags) {
+      const tagAdd = new Set<string>();
+      const tagRemove = new Set<string>();
+      for (const article of articles) {
+        if (isArticleEligibleForPool(article) && article.tags.includes(tag)) {
+          tagAdd.add(article.id);
+          tagRemove.delete(article.id);
+        } else {
+          tagRemove.add(article.id);
+          tagAdd.delete(article.id);
+        }
+      }
+      updates.push(this.syncPoolKey(KV_KEYS.poolTag(tag), tagAdd, tagRemove));
+    }
+
+    await Promise.all(updates);
   }
 
   /**
    * Rebuilds `pool:default` and every `pool:tag:{tag}` from scratch.
-   * Useful after batch ingestion or backfill to keep pools cleanly deduplicated and consistent.
+   * Useful after batch backfills to keep pools cleanly deduplicated and consistent.
    */
   async rebuildAllPools(articles?: Article[]): Promise<void> {
-    let allArticles = articles;
-    if (!allArticles) {
-      const ids = await this.listAllArticleIds();
-      allArticles = [];
-      const batchSize = 25;
-      for (let i = 0; i < ids.length; i += batchSize) {
-        const chunk = ids.slice(i, i + batchSize);
-        const fetched = await Promise.all(chunk.map((id) => this.getArticle(id)));
-        for (const art of fetched) {
-          if (art) allArticles.push(art);
-        }
-      }
-    }
+    const allArticles = articles ?? (await this.listAllArticles());
 
     const defaultPool: string[] = [];
     const tagPools = new Map<TaxonomyTag, string[]>();
@@ -211,23 +235,19 @@ export class SiftKvStore {
       if (isArticleEligibleForPool(article)) {
         defaultPool.push(article.id);
         for (const tag of article.tags) {
-          const list = tagPools.get(tag);
-          if (list) list.push(article.id);
+          tagPools.get(tag)?.push(article.id);
         }
       }
     }
 
-    const writes: Promise<void>[] = [this.putPool(KV_KEYS.poolDefault, defaultPool)];
-
-    for (const [tag, ids] of tagPools.entries()) {
-      writes.push(this.putPool(KV_KEYS.poolTag(tag), ids));
-    }
-
-    await Promise.all(writes);
+    await Promise.all([
+      this.putPool(KV_KEYS.poolDefault, defaultPool),
+      ...[...tagPools.entries()].map(([tag, ids]) => this.putPool(KV_KEYS.poolTag(tag), ids)),
+    ]);
   }
 
   /**
-   * Updates an article's status and updates all affected KV pools.
+   * Updates an article's status and keeps all affected KV pools in sync.
    */
   async updateArticleStatus(id: string, status: ArticleStatus): Promise<Article | null> {
     const article = await this.getArticle(id);
@@ -272,7 +292,6 @@ export class SiftKvStore {
       const batchIds = candidates.slice(cursor, cursor + batchSize);
       cursor += batchSize;
 
-      // Load candidate articles in parallel
       const loaded = await Promise.all(batchIds.map((id) => this.getArticle(id)));
 
       for (const article of loaded) {
