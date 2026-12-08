@@ -6,16 +6,12 @@ Personal technical article randomizer on Cloudflare Workers, KV, and React.
 
 ```bash
 npm install
-cp .dev.vars.example .dev.vars
-```
-
-Edit `.dev.vars` and set `ADMIN_SECRET` (and `LLM_PROVIDER=openai-compatible` + `OPENAI_API_KEY` if you want to test ingestion locally without remote Workers AI).
-
-Start both the Worker API (`http://127.0.0.1:8787`) and Vite frontend (`http://localhost:5173`, proxying `/api` -> `8787`):
-
-```bash
 npm run dev
 ```
+
+This starts both the Worker API (`http://127.0.0.1:8787`) and Vite frontend (`http://localhost:5173`, proxying `/api` -> `8787`).
+
+To test LLM ingestion locally with an OpenAI-compatible API instead of remote Workers AI, copy `.dev.vars.example` to `.dev.vars` and fill in `LLM_PROVIDER=openai-compatible` and `OPENAI_API_KEY`.
 
 Or run them separately:
 
@@ -27,8 +23,7 @@ npm run dev:web     # Vite frontend only
 Trigger an initial local ingestion to populate KV:
 
 ```bash
-curl -X POST http://127.0.0.1:8787/api/admin/ingest \
-  -H "Authorization: Bearer dev-secret-change-me"
+curl -X POST http://127.0.0.1:8787/api/admin/ingest
 ```
 
 ## Scripts
@@ -51,15 +46,14 @@ npm run deploy      # Build frontend and deploy to Cloudflare
    npx wrangler login
    npx wrangler kv namespace create SIFT_KV
    ```
-2. Set the admin bearer token secret:
-   ```bash
-   npx wrangler secret put ADMIN_SECRET
-   ```
-3. Optional — use an OpenAI-compatible API instead of Workers AI:
+2. Optional — use an OpenAI-compatible API instead of Workers AI:
    Set `LLM_PROVIDER = "openai-compatible"` (and `OPENAI_BASE_URL` / `OPENAI_MODEL`) in `wrangler.toml`, then run:
    ```bash
    npx wrangler secret put OPENAI_API_KEY
    ```
+3. Protect with **Cloudflare Access** (Zero Trust):
+   - Attach a custom domain in `wrangler.toml` and set `workers_dev = false` so the Worker can't be accessed directly bypassing Access.
+   - Create a Cloudflare Access application covering your domain (or `/api/admin/*`). For `curl` / scripted calls, add a Service Auth policy with a Service Token (`CF-Access-Client-Id` / `CF-Access-Client-Secret`).
 4. Deploy:
    ```bash
    npm run deploy
@@ -67,13 +61,12 @@ npm run deploy      # Build frontend and deploy to Cloudflare
 
 ## Manage Feeds & Ingestion
 
-Replace `BASE_URL` with `http://127.0.0.1:8787` (local) or your deployed `https://<worker>.workers.dev` URL.
+Replace `BASE_URL` with `http://127.0.0.1:8787` (local) or your deployed domain. When calling a Cloudflare Access-protected domain from `curl`, pass `-H "CF-Access-Client-Id: $CF_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_CLIENT_SECRET"`.
 
 **Update RSS/Atom feeds:**
 
 ```bash
 curl -X PUT "$BASE_URL/api/admin/sources" \
-  -H "Authorization: Bearer $ADMIN_SECRET" \
   -H "Content-Type: application/json" \
   -d '{
     "sources": [
@@ -87,7 +80,6 @@ curl -X PUT "$BASE_URL/api/admin/sources" \
 
 ```bash
 curl -X POST "$BASE_URL/api/admin/ingest" \
-  -H "Authorization: Bearer $ADMIN_SECRET" \
   -H "Content-Type: application/json" \
   -d '{ "maxNewPerRun": 25 }'
 ```
@@ -96,7 +88,6 @@ curl -X POST "$BASE_URL/api/admin/ingest" \
 
 ```bash
 curl -X POST "$BASE_URL/api/admin/backfill" \
-  -H "Authorization: Bearer $ADMIN_SECRET" \
   -H "Content-Type: application/json" \
   -d '{ "force": false, "limit": 50 }'
 ```

@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import {
   FIXED_TAXONOMY,
   isArticleStatus,
@@ -17,33 +17,6 @@ import { DEFAULT_COOLDOWN_TTL_SECONDS, type Env } from '../types';
 
 const VALID_LENGTHS: ReadonlySet<LengthFilter> = new Set(['any', 'quick', 'medium', 'deep']);
 const VALID_ERAS: ReadonlySet<EraFilter> = new Set(['any', 'recent', 'classic']);
-
-function constantTimeEquals(a: string, b: string): boolean {
-  const encoder = new TextEncoder();
-  const aBytes = encoder.encode(a);
-  const bBytes = encoder.encode(b);
-  const maxLen = Math.max(aBytes.length, bBytes.length);
-  let diff = aBytes.length ^ bBytes.length;
-  for (let i = 0; i < maxLen; i++) {
-    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
-  }
-  return diff === 0;
-}
-
-function requireAdminAuth(c: Context<{ Bindings: Env }>): Response | null {
-  const secret = c.env.ADMIN_SECRET;
-  if (!secret) {
-    return c.json({ error: 'ADMIN_SECRET is not configured on the server' }, 503);
-  }
-  const authHeader = c.req.header('Authorization') ?? '';
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  const provided = match?.[1]?.trim() ?? '';
-
-  if (!provided || !constantTimeEquals(provided, secret)) {
-    return c.json({ error: 'Unauthorized' }, 401);
-  }
-  return null;
-}
 
 export interface ApiRouteOverrides {
   ingestDeps?: IngestDependencies;
@@ -166,9 +139,6 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
   });
 
   api.post('/admin/ingest', async (c) => {
-    const authErr = requireAdminAuth(c);
-    if (authErr) return authErr;
-
     let maxNewPerRun: number | undefined;
     try {
       const body = (await c.req.json()) as { maxNewPerRun?: number } | null;
@@ -187,9 +157,6 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
   });
 
   api.post('/admin/backfill', async (c) => {
-    const authErr = requireAdminAuth(c);
-    if (authErr) return authErr;
-
     let force = false;
     let limit: number | undefined;
     try {
@@ -211,18 +178,12 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
   });
 
   api.get('/admin/sources', async (c) => {
-    const authErr = requireAdminAuth(c);
-    if (authErr) return authErr;
-
     const store = new SiftKvStore(c.env.SIFT_KV);
     const sources = await store.getSources();
     return c.json({ sources });
   });
 
   api.put('/admin/sources', async (c) => {
-    const authErr = requireAdminAuth(c);
-    if (authErr) return authErr;
-
     let body: unknown;
     try {
       body = await c.req.json();

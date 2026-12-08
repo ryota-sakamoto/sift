@@ -2,6 +2,10 @@ name = "sift"
 main = "src/index.ts"
 compatibility_date = "2025-02-14"
 
+# When serving behind Cloudflare Access on a custom domain, disable the public workers.dev route:
+# workers_dev = false
+# routes = [{ pattern = "sift.example.com", custom_domain = true }]
+
 [assets]
 directory = "./dist/web"
 binding = "ASSETS"

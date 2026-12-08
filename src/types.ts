@@ -4,7 +4,6 @@ export interface Env {
   SIFT_KV: KVNamespace;
   AI?: Ai;
   ASSETS?: Fetcher;
-  ADMIN_SECRET?: string;
   LLM_PROVIDER?: string; // "workers-ai" | "openai-compatible"
   WORKERS_AI_MODEL?: string;
   OPENAI_API_KEY?: string;

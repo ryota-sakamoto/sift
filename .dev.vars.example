@@ -1,7 +1,4 @@
-# Copy to .dev.vars for local development with `wrangler dev`
-ADMIN_SECRET=dev-secret-change-me
-
-# Optional: switch to an OpenAI-compatible endpoint instead of Workers AI
+# Optional: copy to .dev.vars to use an OpenAI-compatible endpoint locally instead of Workers AI
 # LLM_PROVIDER=openai-compatible
 # OPENAI_API_KEY=sk-...
 # OPENAI_BASE_URL=https://api.openai.com/v1

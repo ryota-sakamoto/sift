@@ -91,7 +91,7 @@ describe('Sift API & KV Pool behavior', () => {
     expect(await store.getPool(KV_KEYS.poolTag('linux'))).toEqual(['a1', 'a2', 'a3']);
 
     const app = createApp({ now: () => fixedNow, rng: () => 0.42 });
-    const env: Env = { SIFT_KV: mockKv.asKVNamespace(), ADMIN_SECRET: 'secret123' };
+    const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
 
     // 1. Draw 3 articles -> should prefer distinct sources (Source A, Source B, Source C)
     const res1 = await app.request('/api/random?count=3', {}, env);
@@ -147,7 +147,7 @@ describe('Sift API & KV Pool behavior', () => {
     await store.syncArticlePools(a1);
 
     const app = createApp();
-    const env: Env = { SIFT_KV: mockKv.asKVNamespace(), ADMIN_SECRET: 'secret123' };
+    const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
 
     // Bookmark the article
     const bmRes = await app.request(
@@ -189,7 +189,7 @@ describe('Sift API & KV Pool behavior', () => {
     expect(listAfterUndo.articles).toHaveLength(0);
   });
 
-  it('protects admin endpoints and runs ingest + backfill cleanly', async () => {
+  it('runs admin ingest and backfill cleanly', async () => {
     const mockKv = new MemoryKVNamespace();
     const store = new SiftKvStore(mockKv.asKVNamespace());
     await store.putSources([{ name: 'Test Feed', url: 'https://feed.example.com/rss.xml' }]);
@@ -239,21 +239,10 @@ describe('Sift API & KV Pool behavior', () => {
       ingestDeps: { fetchFn: mockFetch, classifier: mockClassifier, fetchFullPageWhenShort: false },
       backfillDeps: { fetchFn: mockFetch, classifier: mockClassifier },
     });
-    const env: Env = { SIFT_KV: mockKv.asKVNamespace(), ADMIN_SECRET: 'super-secret' };
+    const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
 
-    // Unauthorized attempt rejected
-    const unauth = await app.request('/api/admin/ingest', { method: 'POST' }, env);
-    expect(unauth.status).toBe(401);
-
-    // Authorized ingest succeeds
-    const ingestRes = await app.request(
-      '/api/admin/ingest',
-      {
-        method: 'POST',
-        headers: { Authorization: 'Bearer super-secret' },
-      },
-      env,
-    );
+    // Ingest succeeds
+    const ingestRes = await app.request('/api/admin/ingest', { method: 'POST' }, env);
     expect(ingestRes.status).toBe(200);
     const summary = (await ingestRes.json()) as IngestSummary;
     expect(summary.sourcesProcessed).toBe(1);
@@ -266,14 +255,7 @@ describe('Sift API & KV Pool behavior', () => {
     expect(await store.getPool(KV_KEYS.poolTag('database'))).toEqual(defaultPool);
 
     // Second ingest deduplicates both articles
-    const ingestRes2 = await app.request(
-      '/api/admin/ingest',
-      {
-        method: 'POST',
-        headers: { Authorization: 'Bearer super-secret' },
-      },
-      env,
-    );
+    const ingestRes2 = await app.request('/api/admin/ingest', { method: 'POST' }, env);
     const summary2 = (await ingestRes2.json()) as IngestSummary;
     expect(summary2.newArticlesAdded).toBe(0);
     expect(summary2.skippedExisting).toBe(2);
@@ -283,10 +265,7 @@ describe('Sift API & KV Pool behavior', () => {
       '/api/admin/backfill',
       {
         method: 'POST',
-        headers: {
-          Authorization: 'Bearer super-secret',
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ force: true }),
       },
       env,

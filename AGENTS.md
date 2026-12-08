@@ -35,7 +35,7 @@ Always run `npm run fmt && npm run check` before finishing changes.
 
 - Keep `src/` and `shared/` strictly compatible with the Cloudflare Workers runtime (Web Standard APIs like `fetch`, `URL`, `crypto.subtle`; no Node-only APIs).
 - Keep `wrangler.toml` `run_worker_first = ["/api/*"]` so API requests are never intercepted by SPA fallback assets.
-- All `/api/admin/*` endpoints must require Bearer auth against `ADMIN_SECRET` using constant-time comparison.
+- Auth is handled at the edge via **Cloudflare Access** (no in-app bearer secret or auth middleware in `/api/admin/*`).
 
 ### KV Data Model (No SQL)
 
