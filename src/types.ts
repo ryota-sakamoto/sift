@@ -1,3 +1,5 @@
+import type { Fetcher, KVNamespace } from '@cloudflare/workers-types';
+
 export interface Env {
   SIFT_KV: KVNamespace;
   ASSETS?: Fetcher;

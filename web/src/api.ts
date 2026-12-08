@@ -1,15 +1,11 @@
 import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
-import type {
-  AddSourceResponse,
-  AdminSourcesResponse,
-  BackfillSummary,
-  BookmarksResponse,
-  FeedSource,
-  IngestSummary,
-  RandomArticlesResponse,
-  RandomQueryFilters,
-  UpdateStatusResponse,
-} from '@shared/types';
+import type { FeedSource, RandomQueryFilters } from '@shared/types';
+import { hc, type ClientResponse } from 'hono/client';
+import type { ApiAppType } from '../../src/routes/api';
+
+const apiClient = hc<ApiAppType>('/api', {
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init),
+});
 
 export class ApiError extends Error {
   readonly status: number;
@@ -23,20 +19,17 @@ export class ApiError extends Error {
   }
 }
 
-async function handleJsonResponse<T>(res: Response): Promise<T> {
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    let suggestedUrl: string | undefined;
-    try {
-      const err = (await res.json()) as { error?: string; suggestedUrl?: string };
-      if (err?.error) message = err.error;
-      if (err?.suggestedUrl) suggestedUrl = err.suggestedUrl;
-    } catch {
-      // ignore non-json errors
-    }
-    throw new ApiError(message, res.status, suggestedUrl);
+async function parseError(res: ClientResponse<unknown>): Promise<ApiError> {
+  let message = `Request failed (${res.status})`;
+  let suggestedUrl: string | undefined;
+  try {
+    const err = (await res.json()) as { error?: string; suggestedUrl?: string };
+    if (err?.error) message = err.error;
+    if (err?.suggestedUrl) suggestedUrl = err.suggestedUrl;
+  } catch {
+    // ignore non-json errors
   }
-  return (await res.json()) as T;
+  return new ApiError(message, res.status, suggestedUrl);
 }
 
 export async function fetchRandomArticles(
@@ -44,74 +37,67 @@ export async function fetchRandomArticles(
   excludeIds: string[] = [],
   count = 3,
   signal?: AbortSignal,
-): Promise<RandomArticlesResponse> {
-  const params = new URLSearchParams();
-  params.set('count', String(count));
-  if (filters.tag) params.set('tag', filters.tag);
-  if (filters.length !== 'any') params.set('length', filters.length);
-  if (filters.era !== 'any') params.set('era', filters.era);
-  if (excludeIds.length > 0) params.set('exclude', excludeIds.join(','));
+) {
+  const query: {
+    count: string;
+    tag?: string;
+    length?: string;
+    era?: string;
+    exclude?: string;
+  } = { count: String(count) };
+  if (filters.tag) query.tag = filters.tag;
+  if (filters.length !== 'any') query.length = filters.length;
+  if (filters.era !== 'any') query.era = filters.era;
+  if (excludeIds.length > 0) query.exclude = excludeIds.join(',');
 
-  const res = await fetch(`/api/random?${params.toString()}`, { signal });
-  return handleJsonResponse<RandomArticlesResponse>(res);
+  const res = await apiClient.random.$get({ query }, { init: { signal } });
+  if (!res.ok) throw await parseError(res);
+  return res.json();
 }
 
-export async function updateArticleStatus(
-  id: string,
-  status: ArticleStatus,
-): Promise<UpdateStatusResponse> {
-  const res = await fetch(`/api/articles/${encodeURIComponent(id)}/status`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
+export async function updateArticleStatus(id: string, status: ArticleStatus) {
+  const res = await apiClient.articles[':id'].status.$post({
+    param: { id },
+    json: { status },
   });
-  return handleJsonResponse<UpdateStatusResponse>(res);
+  if (!res.ok) throw await parseError(res);
+  return res.json();
 }
 
-export async function fetchBookmarks(signal?: AbortSignal): Promise<BookmarksResponse> {
-  const res = await fetch('/api/bookmarks', { signal });
-  return handleJsonResponse<BookmarksResponse>(res);
+export async function fetchBookmarks(signal?: AbortSignal) {
+  const res = await apiClient.bookmarks.$get(undefined, { init: { signal } });
+  if (!res.ok) throw await parseError(res);
+  return res.json();
 }
 
-export async function fetchSources(signal?: AbortSignal): Promise<AdminSourcesResponse> {
-  const res = await fetch('/api/admin/sources', { signal });
-  return handleJsonResponse<AdminSourcesResponse>(res);
+export async function fetchSources(signal?: AbortSignal) {
+  const res = await apiClient.admin.sources.$get(undefined, { init: { signal } });
+  if (!res.ok) throw await parseError(res);
+  return res.json();
 }
 
-export async function addSource(input: {
-  name?: string;
-  url: string;
-  tags?: TaxonomyTag[];
-}): Promise<AddSourceResponse> {
-  const res = await fetch('/api/admin/sources', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+export async function addSource(input: { name?: string; url: string; tags?: TaxonomyTag[] }) {
+  const res = await apiClient.admin.sources.$post({ json: input });
+  if (!res.ok) throw await parseError(res);
+  return res.json();
+}
+
+export async function saveSources(sources: FeedSource[]) {
+  const res = await apiClient.admin.sources.$put({ json: { sources } });
+  if (!res.ok) throw await parseError(res);
+  return res.json();
+}
+
+export async function triggerIngest(maxNewPerRun?: number) {
+  const res = await apiClient.admin.ingest.$post({
+    json: maxNewPerRun ? { maxNewPerRun } : {},
   });
-  return handleJsonResponse<AddSourceResponse>(res);
+  if (!res.ok) throw await parseError(res);
+  return res.json();
 }
 
-export async function saveSources(sources: FeedSource[]): Promise<{ sources: FeedSource[] }> {
-  const res = await fetch('/api/admin/sources', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sources }),
-  });
-  return handleJsonResponse<{ sources: FeedSource[] }>(res);
-}
-
-export async function triggerIngest(maxNewPerRun?: number): Promise<IngestSummary> {
-  const res = await fetch('/api/admin/ingest', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(maxNewPerRun ? { maxNewPerRun } : {}),
-  });
-  return handleJsonResponse<IngestSummary>(res);
-}
-
-export async function triggerBackfill(): Promise<BackfillSummary> {
-  const res = await fetch('/api/admin/backfill', {
-    method: 'POST',
-  });
-  return handleJsonResponse<BackfillSummary>(res);
+export async function triggerBackfill() {
+  const res = await apiClient.admin.backfill.$post();
+  if (!res.ok) throw await parseError(res);
+  return res.json();
 }

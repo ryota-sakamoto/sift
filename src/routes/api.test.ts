@@ -233,7 +233,15 @@ describe('Sift API & KV Pool behavior', () => {
     const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
 
     // Ingest succeeds
-    const ingestRes = await app.request('/api/admin/ingest', { method: 'POST' }, env);
+    const ingestRes = await app.request(
+      '/api/admin/ingest',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      },
+      env,
+    );
     expect(ingestRes.status).toBe(200);
     const summary = (await ingestRes.json()) as IngestSummary;
     expect(summary.sourcesProcessed).toBe(1);
@@ -247,7 +255,15 @@ describe('Sift API & KV Pool behavior', () => {
     expect(await store.getPool(KV_KEYS.poolTag('architecture'))).toHaveLength(1);
 
     // Second ingest deduplicates both articles
-    const ingestRes2 = await app.request('/api/admin/ingest', { method: 'POST' }, env);
+    const ingestRes2 = await app.request(
+      '/api/admin/ingest',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      },
+      env,
+    );
     const summary2 = (await ingestRes2.json()) as IngestSummary;
     expect(summary2.newArticlesAdded).toBe(0);
     expect(summary2.skippedExisting).toBe(2);
