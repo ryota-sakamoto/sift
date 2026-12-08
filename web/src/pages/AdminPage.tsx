@@ -34,8 +34,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import useSWR from 'swr';
 import {
   addSource,
   ApiError,
@@ -46,6 +47,7 @@ import {
 } from '../api';
 import { TopBar } from '../components/TopBar';
 
+const EMPTY_SOURCES: FeedSource[] = [];
 const EMPTY_STATS: AdminSourcesStats = {
   totalFeeds: 0,
   totalArticles: 0,
@@ -63,9 +65,16 @@ function toggleTagInList(list: TaxonomyTag[], tag: TaxonomyTag): TaxonomyTag[] {
 }
 
 export function AdminPage() {
-  const [sources, setSources] = useState<FeedSource[]>([]);
-  const [stats, setStats] = useState<AdminSourcesStats>(EMPTY_STATS);
-  const [isLoadingSources, setIsLoadingSources] = useState(true);
+  const {
+    data,
+    error: loadError,
+    isLoading: isLoadingSources,
+    mutate,
+  } = useSWR('/api/admin/sources', () => fetchSources());
+
+  const sources = data?.sources ?? EMPTY_SOURCES;
+  const stats = data?.stats ?? EMPTY_STATS;
+
   const [isSaving, setIsSaving] = useState(false);
 
   const [newName, setNewName] = useState('');
@@ -86,42 +95,12 @@ export function AdminPage() {
   const [isBackfilling, setIsBackfilling] = useState(false);
   const [backfillResult, setBackfillResult] = useState<BackfillSummary | null>(null);
 
-  const [error, setError] = useState<string | null>(null);
-
-  const refreshSourcesAndStats = useCallback(async () => {
-    try {
-      const data = await fetchSources();
-      setSources(data.sources);
-      setStats(data.stats);
-    } catch {
-      // Non-fatal refresh error
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    void (async () => {
-      try {
-        const data = await fetchSources(controller.signal);
-        setSources(data.sources);
-        setStats(data.stats);
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return;
-        setError(err instanceof Error ? err.message : 'Failed to load feed sources');
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoadingSources(false);
-        }
-      }
-    })();
-
-    return () => controller.abort();
-  }, []);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const errorMessage = actionError ?? (loadError instanceof Error ? loadError.message : null);
 
   const handleAddSource = async (event: FormEvent) => {
     event.preventDefault();
-    setError(null);
+    setActionError(null);
     setAddedNotice(null);
     setSuggestedUrl(null);
 
@@ -129,7 +108,7 @@ export function AdminPage() {
     const trimmedUrl = newUrl.trim();
 
     if (!/^https?:\/\//i.test(trimmedUrl)) {
-      setError('Feed URL must start with http:// or https://.');
+      setActionError('Feed URL must start with http:// or https://.');
       return;
     }
 
@@ -140,8 +119,16 @@ export function AdminPage() {
         url: trimmedUrl,
         ...(newTags.length > 0 ? { tags: newTags } : {}),
       });
-      setSources(result.sources);
-      setStats((prev) => ({ ...prev, totalFeeds: result.sources.length }));
+      await mutate(
+        (prev) => ({
+          sources: result.sources,
+          stats: {
+            ...(prev?.stats ?? EMPTY_STATS),
+            totalFeeds: result.sources.length,
+          },
+        }),
+        { revalidate: false },
+      );
       setNewName('');
       setNewUrl('');
       setNewTags([]);
@@ -155,14 +142,16 @@ export function AdminPage() {
       if (err instanceof ApiError && err.suggestedUrl) {
         setSuggestedUrl(err.suggestedUrl);
       }
-      setError(err instanceof Error ? err.message : 'Failed to validate and save feed source');
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to validate and save feed source',
+      );
     } finally {
       setIsSaving(false);
     }
   };
 
   const startEditing = (source: FeedSource) => {
-    setError(null);
+    setActionError(null);
     setFeedUpdatedNotice(null);
     setEditingUrl(source.url);
     setEditName(source.name);
@@ -178,11 +167,11 @@ export function AdminPage() {
   const handleSaveEdit = async (urlToUpdate: string) => {
     const trimmedName = editName.trim();
     if (!trimmedName) {
-      setError('Feed name cannot be empty.');
+      setActionError('Feed name cannot be empty.');
       return;
     }
 
-    setError(null);
+    setActionError(null);
     setFeedUpdatedNotice(null);
     const nextSources = sources.map((s) => {
       if (s.url !== urlToUpdate) return s;
@@ -194,32 +183,46 @@ export function AdminPage() {
     setIsSaving(true);
     try {
       const saved = await saveSources(nextSources);
-      setSources(saved.sources);
+      await mutate(
+        (prev) => ({
+          sources: saved.sources,
+          stats: prev?.stats ?? { ...EMPTY_STATS, totalFeeds: saved.sources.length },
+        }),
+        { revalidate: false },
+      );
       setEditingUrl(null);
       setFeedUpdatedNotice(
         `Updated "${trimmedName}". Run "Re-tag & Rebuild Pools" above if you want updated tags applied to existing articles.`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update feed');
+      setActionError(err instanceof Error ? err.message : 'Failed to update feed');
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleRemoveSource = async (urlToRemove: string) => {
-    setError(null);
+    setActionError(null);
     setFeedUpdatedNotice(null);
     const nextSources = sources.filter((s) => s.url !== urlToRemove);
     setIsSaving(true);
     try {
       const saved = await saveSources(nextSources);
-      setSources(saved.sources);
-      setStats((prev) => ({ ...prev, totalFeeds: saved.sources.length }));
+      await mutate(
+        (prev) => ({
+          sources: saved.sources,
+          stats: {
+            ...(prev?.stats ?? EMPTY_STATS),
+            totalFeeds: saved.sources.length,
+          },
+        }),
+        { revalidate: false },
+      );
       if (editingUrl === urlToRemove) {
         cancelEditing();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to remove feed source');
+      setActionError(err instanceof Error ? err.message : 'Failed to remove feed source');
     } finally {
       setIsSaving(false);
     }
@@ -227,7 +230,7 @@ export function AdminPage() {
 
   const handleIngest = async () => {
     setIsIngesting(true);
-    setError(null);
+    setActionError(null);
     setIngestResult(null);
 
     const parsedLimit = Number.parseInt(maxNewPerRun, 10);
@@ -236,9 +239,9 @@ export function AdminPage() {
     try {
       const result = await triggerIngest(limit);
       setIngestResult(result);
-      await refreshSourcesAndStats();
+      await mutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ingestion failed');
+      setActionError(err instanceof Error ? err.message : 'Ingestion failed');
     } finally {
       setIsIngesting(false);
     }
@@ -246,14 +249,14 @@ export function AdminPage() {
 
   const handleBackfill = async () => {
     setIsBackfilling(true);
-    setError(null);
+    setActionError(null);
     setBackfillResult(null);
 
     try {
       const result = await triggerBackfill();
       setBackfillResult(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Backfill failed');
+      setActionError(err instanceof Error ? err.message : 'Backfill failed');
     } finally {
       setIsBackfilling(false);
     }
@@ -280,7 +283,7 @@ export function AdminPage() {
               </Button>
             </Flex>
 
-            {error && (
+            {errorMessage && (
               <Callout.Root color="red" role="alert">
                 <Callout.Icon>
                   <AlertCircle size={16} />
@@ -292,7 +295,7 @@ export function AdminPage() {
                   wrap="wrap"
                   style={{ width: '100%' }}
                 >
-                  <Callout.Text>{error}</Callout.Text>
+                  <Callout.Text>{errorMessage}</Callout.Text>
                   <Flex align="center" gap="2">
                     {suggestedUrl && (
                       <Button
@@ -303,24 +306,26 @@ export function AdminPage() {
                         onClick={() => {
                           setNewUrl(suggestedUrl);
                           setSuggestedUrl(null);
-                          setError(null);
+                          setActionError(null);
                         }}
                       >
                         Use discovered URL
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      size="1"
-                      variant="ghost"
-                      color="red"
-                      onClick={() => {
-                        setError(null);
-                        setSuggestedUrl(null);
-                      }}
-                    >
-                      Dismiss
-                    </Button>
+                    {actionError && (
+                      <Button
+                        type="button"
+                        size="1"
+                        variant="ghost"
+                        color="red"
+                        onClick={() => {
+                          setActionError(null);
+                          setSuggestedUrl(null);
+                        }}
+                      >
+                        Dismiss
+                      </Button>
+                    )}
                   </Flex>
                 </Flex>
               </Callout.Root>

@@ -14,8 +14,9 @@ import {
 import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
 import type { Article, RandomQueryFilters } from '@shared/types';
 import { AlertCircle, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import useSWR from 'swr';
 import { fetchRandomArticles, updateArticleStatus } from '../api';
 import { ArticleCard } from '../components/ArticleCard';
 import { FilterBar } from '../components/FilterBar';
@@ -28,87 +29,70 @@ const DEFAULT_FILTERS: RandomQueryFilters = {
   era: 'any',
 };
 
+const EMPTY_ARTICLES: Article[] = [];
+
+interface RandomRequestState {
+  filters: RandomQueryFilters;
+  exclude: string[];
+  roll: number;
+}
+
 export function DiscoverPage() {
-  const [filters, setFilters] = useState<RandomQueryFilters>(DEFAULT_FILTERS);
-  const [articles, setArticles] = useState<Article[]>([]);
+  const [request, setRequest] = useState<RandomRequestState>({
+    filters: DEFAULT_FILTERS,
+    exclude: [],
+    roll: 0,
+  });
   const [dismissedMap, setDismissedMap] = useState<
     Record<string, Exclude<ArticleStatus, 'unread'>>
   >({});
-  const [isLoading, setIsLoading] = useState(true);
   const [isLuckyLoading, setIsLuckyLoading] = useState(false);
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(() => new Set());
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [luckyNotice, setLuckyNotice] = useState<{ title: string; url: string } | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
-
-  const loadRandom = useCallback(
-    async (nextFilters: RandomQueryFilters, excludeIds: string[] = []) => {
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      setIsLoading(true);
-      setError(null);
-      setLuckyNotice(null);
-
-      try {
-        const data = await fetchRandomArticles(nextFilters, excludeIds, controller.signal);
-        setArticles(data.articles);
-        setDismissedMap({});
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return;
-        setError(err instanceof Error ? err.message : 'Failed to load articles');
-      } finally {
-        if (abortRef.current === controller) {
-          setIsLoading(false);
-        }
-      }
+  const {
+    data,
+    error: fetchError,
+    isLoading,
+  } = useSWR(
+    ['random', request.filters, request.exclude, request.roll] as const,
+    ([, nextFilters, excludeIds]) => fetchRandomArticles(nextFilters, excludeIds),
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      dedupingInterval: 0,
     },
-    [],
   );
 
-  // Initial load on mount
-  useEffect(() => {
-    const controller = new AbortController();
-    abortRef.current = controller;
+  const articles = data?.articles ?? EMPTY_ARTICLES;
+  const errorMessage = actionError ?? (fetchError instanceof Error ? fetchError.message : null);
 
-    void (async () => {
-      try {
-        const data = await fetchRandomArticles(DEFAULT_FILTERS, [], controller.signal);
-        setArticles(data.articles);
-        setDismissedMap({});
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return;
-        setError(err instanceof Error ? err.message : 'Failed to load articles');
-      } finally {
-        if (abortRef.current === controller) {
-          setIsLoading(false);
-        }
-      }
-    })();
-
-    return () => controller.abort();
+  const handleFilterChange = useCallback((nextFilters: RandomQueryFilters) => {
+    setActionError(null);
+    setLuckyNotice(null);
+    setDismissedMap({});
+    setRequest((prev) => ({
+      filters: nextFilters,
+      exclude: [],
+      roll: prev.roll + 1,
+    }));
   }, []);
 
-  const handleFilterChange = useCallback(
-    (nextFilters: RandomQueryFilters) => {
-      setFilters(nextFilters);
-      void loadRandom(nextFilters, []);
-    },
-    [loadRandom],
-  );
-
   const handleReroll = useCallback(() => {
-    void loadRandom(
-      filters,
-      articles.map((a) => a.id),
-    );
-  }, [filters, articles, loadRandom]);
+    setActionError(null);
+    setLuckyNotice(null);
+    setDismissedMap({});
+    setRequest((prev) => ({
+      ...prev,
+      exclude: articles.map((a) => a.id),
+      roll: prev.roll + 1,
+    }));
+  }, [articles]);
 
   const handleLucky = useCallback(async () => {
     setIsLuckyLoading(true);
-    setError(null);
+    setActionError(null);
     setLuckyNotice(null);
 
     // Open blank window synchronously during user click to avoid popup blockers
@@ -118,14 +102,14 @@ export function DiscoverPage() {
     }
 
     try {
-      const data = await fetchRandomArticles(
-        { ...filters, count: 1 },
+      const result = await fetchRandomArticles(
+        { ...request.filters, count: 1 },
         articles.map((a) => a.id),
       );
-      const picked = data.articles[0];
+      const picked = result.articles[0];
       if (!picked) {
         popup?.close();
-        setError('No matching articles available for "I\'m Feeling Lucky" right now.');
+        setActionError('No matching articles available for "I\'m Feeling Lucky" right now.');
         return;
       }
 
@@ -136,15 +120,15 @@ export function DiscoverPage() {
       }
     } catch (err) {
       popup?.close();
-      setError(err instanceof Error ? err.message : 'Failed to fetch a lucky article');
+      setActionError(err instanceof Error ? err.message : 'Failed to fetch a lucky article');
     } finally {
       setIsLuckyLoading(false);
     }
-  }, [filters, articles]);
+  }, [request.filters, articles]);
 
   const handleStatusChange = useCallback(async (id: string, status: ArticleStatus) => {
     setUpdatingIds((prev) => new Set(prev).add(id));
-    setError(null);
+    setActionError(null);
 
     try {
       await updateArticleStatus(id, status);
@@ -158,7 +142,7 @@ export function DiscoverPage() {
         return next;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update article status');
+      setActionError(err instanceof Error ? err.message : 'Failed to update article status');
     } finally {
       setUpdatingIds((prev) => {
         const next = new Set(prev);
@@ -170,13 +154,12 @@ export function DiscoverPage() {
 
   const handleTagBadgeClick = useCallback(
     (tag: TaxonomyTag) => {
-      const nextFilters: RandomQueryFilters = {
-        ...filters,
-        tag: filters.tag === tag ? null : tag,
-      };
-      handleFilterChange(nextFilters);
+      handleFilterChange({
+        ...request.filters,
+        tag: request.filters.tag === tag ? null : tag,
+      });
     },
-    [filters, handleFilterChange],
+    [request.filters, handleFilterChange],
   );
 
   // Keyboard shortcut: press `r` to reroll in Discover view
@@ -207,7 +190,9 @@ export function DiscoverPage() {
   }, [isLoading, handleReroll]);
 
   const hasActiveFilters =
-    filters.tag !== null || filters.length !== 'any' || filters.era !== 'any';
+    request.filters.tag !== null ||
+    request.filters.length !== 'any' ||
+    request.filters.era !== 'any';
 
   return (
     <Box minHeight="100vh">
@@ -216,22 +201,24 @@ export function DiscoverPage() {
       <Container asChild size="4" px={{ initial: '4', sm: '6' }} py={{ initial: '5', sm: '6' }}>
         <main>
           <Flex direction="column" gap="5">
-            {error && (
+            {errorMessage && (
               <Callout.Root color="red" role="alert">
                 <Callout.Icon>
                   <AlertCircle size={16} />
                 </Callout.Icon>
                 <Flex align="center" justify="between" gap="3" style={{ width: '100%' }}>
-                  <Callout.Text>{error}</Callout.Text>
-                  <Button
-                    type="button"
-                    size="1"
-                    variant="ghost"
-                    color="red"
-                    onClick={() => setError(null)}
-                  >
-                    Dismiss
-                  </Button>
+                  <Callout.Text>{errorMessage}</Callout.Text>
+                  {actionError && (
+                    <Button
+                      type="button"
+                      size="1"
+                      variant="ghost"
+                      color="red"
+                      onClick={() => setActionError(null)}
+                    >
+                      Dismiss
+                    </Button>
+                  )}
                 </Flex>
               </Callout.Root>
             )}
@@ -274,7 +261,7 @@ export function DiscoverPage() {
             )}
 
             <FilterBar
-              filters={filters}
+              filters={request.filters}
               onChange={handleFilterChange}
               onReroll={handleReroll}
               onLucky={() => void handleLucky()}
@@ -285,7 +272,7 @@ export function DiscoverPage() {
 
             {isLoading ? (
               <Grid columns={{ initial: '1', sm: '2', md: '3' }} gap="4">
-                {Array.from({ length: filters.count }).map((_, idx) => (
+                {Array.from({ length: request.filters.count }).map((_, idx) => (
                   <Card key={idx} size="2">
                     <Flex direction="column" gap="3">
                       <Flex justify="between">
