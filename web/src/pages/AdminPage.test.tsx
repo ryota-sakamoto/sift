@@ -129,4 +129,50 @@ describe('AdminPage', () => {
     });
     expect(await screen.findByText('#performance')).toBeInTheDocument();
   });
+
+  it('filters configured feeds by search text and tag, and paginates across pages', async () => {
+    const user = userEvent.setup();
+    const manySources: FeedSource[] = Array.from({ length: 12 }, (_, idx) => ({
+      name: `Feed ${String(idx + 1).padStart(2, '0')}`,
+      url: `https://feed-${idx + 1}.example.com/rss.xml`,
+      tags: idx % 2 === 0 ? ['linux'] : ['database'],
+    }));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        sources: manySources,
+        stats: { totalFeeds: 12, totalArticles: 0, articleCountBySource: {} },
+      }),
+    );
+
+    renderWithProviders(<AdminPage />, { initialEntries: ['/admin'] });
+
+    // Page 1 shows 10 feeds (Feed 01..Feed 10)
+    expect(await screen.findByText('Feed 01')).toBeInTheDocument();
+    expect(screen.getByText('Feed 10')).toBeInTheDocument();
+    expect(screen.queryByText('Feed 11')).not.toBeInTheDocument();
+    expect(screen.getByText('Page 1 / 2')).toBeInTheDocument();
+
+    // Navigate to page 2 -> shows Feed 11 and Feed 12
+    await user.click(screen.getByRole('button', { name: /Next/i }));
+    expect(screen.getByText('Feed 11')).toBeInTheDocument();
+    expect(screen.getByText('Feed 12')).toBeInTheDocument();
+    expect(screen.queryByText('Feed 01')).not.toBeInTheDocument();
+
+    // Filter by Databases tag -> resets to page 1 and shows 6 even-numbered feeds (Feed 02, 04, ..., 12)
+    const dbFilterButtons = screen.getAllByRole('button', { name: 'Databases' });
+    await user.click(dbFilterButtons.at(-1)!);
+    expect(screen.getByText('Feed 02')).toBeInTheDocument();
+    expect(screen.queryByText('Feed 01')).not.toBeInTheDocument();
+
+    // Further narrow by search input
+    const searchInput = screen.getByLabelText('Filter configured feeds');
+    await user.type(searchInput, 'feed-12');
+    expect(screen.getByText('Feed 12')).toBeInTheDocument();
+    expect(screen.queryByText('Feed 02')).not.toBeInTheDocument();
+
+    // Clear resets both filters
+    await user.click(screen.getByRole('button', { name: /Clear/i }));
+    expect(screen.getByText('Feed 01')).toBeInTheDocument();
+  });
 });
