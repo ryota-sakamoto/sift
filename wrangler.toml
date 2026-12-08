@@ -1,0 +1,37 @@
+name = "sift"
+main = "src/index.ts"
+compatibility_date = "2025-02-14"
+
+[assets]
+directory = "./dist/web"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# Cloudflare KV namespace for articles, pools, sources, and cooldowns.
+# Create with: npx wrangler kv namespace create SIFT_KV
+# Then replace the placeholder ID below.
+[[kv_namespaces]]
+binding = "SIFT_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+# preview_id = "REPLACE_WITH_YOUR_PREVIEW_KV_NAMESPACE_ID"
+
+# Cloudflare Workers AI binding (default LLM classifier backend).
+[ai]
+binding = "AI"
+
+# Scheduled ingestion & classification every 6 hours.
+[triggers]
+crons = ["0 */6 * * *"]
+
+[vars]
+# LLM backend: "workers-ai" (default) or "openai-compatible"
+LLM_PROVIDER = "workers-ai"
+WORKERS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct"
+# Used only when LLM_PROVIDER = "openai-compatible"
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+OPENAI_MODEL = "gpt-4o-mini"
+# Cooldown duration in seconds (7 days)
+COOLDOWN_TTL_SECONDS = "604800"
+# Max new articles to classify per scheduled/manual ingest run (keeps subrequest & CPU usage bounded)
+INGEST_MAX_NEW_PER_RUN = "25"

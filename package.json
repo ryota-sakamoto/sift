@@ -1,0 +1,44 @@
+{
+  "name": "sift",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimalist personal technical article randomizer on Cloudflare Workers, KV, and React",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n worker,web -c cyan,green \"npm:dev:worker\" \"npm:dev:web\"",
+    "dev:web": "vite",
+    "dev:worker": "wrangler dev",
+    "build": "npm run build:web && npm run typecheck",
+    "build:web": "vite build",
+    "typecheck": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "lint": "oxlint --deny-warnings",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt --write",
+    "fmt:check": "oxfmt --check",
+    "check": "npm run fmt:check && npm run lint && npm run typecheck && npm test",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "deploy": "npm run build:web && wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^4.7.0",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^10.1.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5",
+    "wrangler": "^4.171.1"
+  }
+}
