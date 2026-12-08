@@ -1,5 +1,7 @@
+import { Box, Button, Callout, Container, Flex } from '@radix-ui/themes';
 import type { ArticleStatus } from '@shared/taxonomy';
 import type { Article } from '@shared/types';
+import { AlertCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { fetchBookmarks, updateArticleStatus } from '../api';
@@ -54,34 +56,42 @@ export function BookmarksPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-stone-50 text-zinc-900">
+    <Box minHeight="100vh">
       <TopBar />
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {error && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-          >
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="text-xs font-medium text-rose-700 underline hover:text-rose-900"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+      <Container asChild size="4" px={{ initial: '4', sm: '6' }} py={{ initial: '5', sm: '6' }}>
+        <main>
+          <Flex direction="column" gap="5">
+            {error && (
+              <Callout.Root color="red" role="alert">
+                <Callout.Icon>
+                  <AlertCircle size={16} />
+                </Callout.Icon>
+                <Flex align="center" justify="between" gap="3" style={{ width: '100%' }}>
+                  <Callout.Text>{error}</Callout.Text>
+                  <Button
+                    type="button"
+                    size="1"
+                    variant="ghost"
+                    color="red"
+                    onClick={() => setError(null)}
+                  >
+                    Dismiss
+                  </Button>
+                </Flex>
+              </Callout.Root>
+            )}
 
-        <BookmarksView
-          articles={bookmarks}
-          isLoading={isLoading}
-          updatingIds={updatingIds}
-          onStatusChange={handleStatusChange}
-          onBackToDiscover={() => void navigate('/')}
-        />
-      </main>
-    </div>
+            <BookmarksView
+              articles={bookmarks}
+              isLoading={isLoading}
+              updatingIds={updatingIds}
+              onStatusChange={handleStatusChange}
+              onBackToDiscover={() => void navigate('/')}
+            />
+          </Flex>
+        </main>
+      </Container>
+    </Box>
   );
 }

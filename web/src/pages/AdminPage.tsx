@@ -1,12 +1,37 @@
 import {
+  Badge,
+  Box,
+  Button,
+  Callout,
+  Card,
+  Container,
+  Flex,
+  Grid,
+  Heading,
+  Link as RadixLink,
+  Separator,
+  Skeleton,
+  Text,
+  TextField,
+} from '@radix-ui/themes';
+import {
   FIXED_TAXONOMY,
   MAX_TAGS_PER_ARTICLE,
   TAXONOMY_LABELS,
   type TaxonomyTag,
 } from '@shared/taxonomy';
 import type { BackfillSummary, FeedSource, IngestSummary } from '@shared/types';
-import { ArrowUpRight, Download, Plus, RefreshCw, Rss, Trash2 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  CheckCircle2,
+  Download,
+  Plus,
+  RefreshCw,
+  Rss,
+  Trash2,
+} from 'lucide-react';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { fetchSources, saveSources, triggerBackfill, triggerIngest } from '../api';
 import { TopBar } from '../components/TopBar';
@@ -149,252 +174,300 @@ export function AdminPage() {
   };
 
   return (
-    <div className="min-h-screen bg-stone-50 text-zinc-900">
+    <Box minHeight="100vh">
       <TopBar />
 
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-zinc-900">Admin</h1>
-            <p className="text-sm text-zinc-500">
-              Manage RSS/Atom feeds and run ingestion or pool rebuilds.
-            </p>
-          </div>
-          <Link
-            to="/"
-            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
-          >
-            Back to Discover
-          </Link>
-        </div>
+      <Container asChild size="3" px={{ initial: '4', sm: '6' }} py={{ initial: '5', sm: '6' }}>
+        <main>
+          <Flex direction="column" gap="5">
+            <Flex align="center" justify="between" gap="3" wrap="wrap">
+              <Box>
+                <Heading as="h1" size="5">
+                  Admin
+                </Heading>
+                <Text size="2" color="gray">
+                  Manage RSS/Atom feeds and run ingestion or pool rebuilds.
+                </Text>
+              </Box>
+              <Button asChild size="2" variant="outline">
+                <Link to="/">Back to Discover</Link>
+              </Button>
+            </Flex>
 
-        {error && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-          >
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="text-xs font-medium text-rose-700 underline hover:text-rose-900"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Ingestion & Maintenance */}
-        <section className="rounded-xl border border-zinc-200/90 bg-white p-5 shadow-2xs">
-          <h2 className="text-sm font-semibold text-zinc-900">Ingestion &amp; Pools</h2>
-          <p className="mt-1 text-xs text-zinc-500">
-            Fetch new items from configured feeds or re-derive tags and rebuild KV pools from saved
-            excerpts.
-          </p>
-
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <label htmlFor="max-new-input" className="text-xs font-medium text-zinc-600">
-                Max new
-              </label>
-              <input
-                id="max-new-input"
-                type="number"
-                min={1}
-                max={200}
-                value={maxNewPerRun}
-                onChange={(e) => setMaxNewPerRun(e.target.value)}
-                className="w-20 rounded-lg border border-zinc-200 bg-stone-50 px-2.5 py-1.5 text-sm text-zinc-900 focus:border-zinc-400 focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleIngest()}
-              disabled={isIngesting || isBackfilling}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
-            >
-              <Download className={`h-4 w-4 ${isIngesting ? 'animate-pulse' : ''}`} />
-              <span>{isIngesting ? 'Ingesting…' : 'Run Ingest'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleBackfill()}
-              disabled={isIngesting || isBackfilling}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50 disabled:opacity-60"
-            >
-              <RefreshCw className={`h-4 w-4 ${isBackfilling ? 'animate-spin' : ''}`} />
-              <span>{isBackfilling ? 'Rebuilding…' : 'Re-tag & Rebuild Pools'}</span>
-            </button>
-          </div>
-
-          {ingestResult && (
-            <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
-              <p className="font-medium">
-                Ingest complete: {ingestResult.newArticlesAdded} added,{' '}
-                {ingestResult.skippedExisting} existing skipped ({ingestResult.itemsDiscovered}{' '}
-                items across {ingestResult.sourcesProcessed} feeds).
-              </p>
-              {ingestResult.errors.length > 0 && (
-                <ul className="mt-2 list-disc space-y-0.5 pl-4 text-rose-800">
-                  {ingestResult.errors.map((err, idx) => (
-                    <li key={idx}>{err}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {backfillResult && (
-            <div className="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-800">
-              <p className="font-medium">
-                Backfill complete: scanned {backfillResult.scanned}, updated{' '}
-                {backfillResult.updated}, pools rebuilt.
-              </p>
-            </div>
-          )}
-        </section>
-
-        {/* Add Feed Form */}
-        <section className="rounded-xl border border-zinc-200/90 bg-white p-5 shadow-2xs">
-          <h2 className="text-sm font-semibold text-zinc-900">Add RSS / Atom Feed</h2>
-          <form onSubmit={(e) => void handleAddSource(e)} className="mt-3 space-y-3.5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="feed-name" className="mb-1 block text-xs font-medium text-zinc-600">
-                  Display Name
-                </label>
-                <input
-                  id="feed-name"
-                  type="text"
-                  placeholder="e.g. Julia Evans"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  disabled={isSaving}
-                  className="w-full rounded-lg border border-zinc-200 bg-stone-50 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="feed-url" className="mb-1 block text-xs font-medium text-zinc-600">
-                  Feed URL
-                </label>
-                <input
-                  id="feed-url"
-                  type="url"
-                  placeholder="https://example.com/feed.xml"
-                  value={newUrl}
-                  onChange={(e) => setNewUrl(e.target.value)}
-                  disabled={isSaving}
-                  className="w-full rounded-lg border border-zinc-200 bg-stone-50 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <span className="mb-1.5 block text-xs font-medium text-zinc-600">
-                Fallback Tags <span className="font-normal text-zinc-400">(optional, up to 3)</span>
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {FIXED_TAXONOMY.map((tag) => {
-                  const selected = newTags.includes(tag);
-                  const maxedOut = !selected && newTags.length >= MAX_TAGS_PER_ARTICLE;
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      disabled={isSaving || maxedOut}
-                      onClick={() => toggleNewTag(tag)}
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
-                        selected
-                          ? 'bg-zinc-900 text-white'
-                          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 disabled:opacity-40'
-                      }`}
-                    >
-                      {TAXONOMY_LABELS[tag]}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-1">
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{isSaving ? 'Saving…' : 'Add Feed'}</span>
-              </button>
-            </div>
-          </form>
-        </section>
-
-        {/* Configured Feeds List */}
-        <section className="rounded-xl border border-zinc-200/90 bg-white p-5 shadow-2xs">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-900">Configured Feeds</h2>
-            <span className="font-mono text-xs text-zinc-400">{sources.length} feeds</span>
-          </div>
-
-          {isLoadingSources ? (
-            <div className="space-y-2.5">
-              {[0, 1, 2].map((idx) => (
-                <div key={idx} className="h-14 animate-pulse rounded-lg bg-zinc-100" />
-              ))}
-            </div>
-          ) : sources.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-200 py-10 text-center">
-              <Rss className="mb-2 h-5 w-5 text-zinc-400" />
-              <p className="text-sm text-zinc-500">No feeds configured yet.</p>
-            </div>
-          ) : (
-            <ul className="divide-y divide-zinc-100">
-              {sources.map((source) => (
-                <li
-                  key={source.url}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-zinc-900">{source.name}</span>
-                      {source.tags?.map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                    <a
-                      href={source.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-zinc-500 hover:text-zinc-800 hover:underline"
-                    >
-                      <span className="truncate">{source.url}</span>
-                      <ArrowUpRight className="h-3 w-3 shrink-0" />
-                    </a>
-                  </div>
-
-                  <button
+            {error && (
+              <Callout.Root color="red" role="alert">
+                <Callout.Icon>
+                  <AlertCircle size={16} />
+                </Callout.Icon>
+                <Flex align="center" justify="between" gap="3" style={{ width: '100%' }}>
+                  <Callout.Text>{error}</Callout.Text>
+                  <Button
                     type="button"
-                    disabled={isSaving}
-                    onClick={() => void handleRemoveSource(source.url)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
-                    title={`Remove ${source.name}`}
+                    size="1"
+                    variant="ghost"
+                    color="red"
+                    onClick={() => setError(null)}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Remove</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </main>
-    </div>
+                    Dismiss
+                  </Button>
+                </Flex>
+              </Callout.Root>
+            )}
+
+            {/* Ingestion & Maintenance */}
+            <Card size="3" variant="surface">
+              <Flex direction="column" gap="3">
+                <Box>
+                  <Heading as="h2" size="3">
+                    Ingestion &amp; Pools
+                  </Heading>
+                  <Text size="2" color="gray">
+                    Fetch new items from configured feeds or re-derive tags and rebuild KV pools
+                    from saved excerpts.
+                  </Text>
+                </Box>
+
+                <Flex align="center" gap="3" wrap="wrap" pt="1">
+                  <Flex align="center" gap="2">
+                    <Text as="label" htmlFor="max-new-input" size="2" color="gray">
+                      Max new
+                    </Text>
+                    <TextField.Root
+                      id="max-new-input"
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={maxNewPerRun}
+                      onChange={(e) => setMaxNewPerRun(e.target.value)}
+                      style={{ width: 84 }}
+                    />
+                  </Flex>
+
+                  <Button
+                    type="button"
+                    size="2"
+                    variant="solid"
+                    highContrast
+                    onClick={() => void handleIngest()}
+                    disabled={isIngesting || isBackfilling}
+                  >
+                    <Download size={14} />
+                    {isIngesting ? 'Ingesting…' : 'Run Ingest'}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="2"
+                    variant="outline"
+                    onClick={() => void handleBackfill()}
+                    disabled={isIngesting || isBackfilling}
+                  >
+                    <RefreshCw size={14} className={isBackfilling ? 'sift-spin' : undefined} />
+                    {isBackfilling ? 'Rebuilding…' : 'Re-tag & Rebuild Pools'}
+                  </Button>
+                </Flex>
+
+                {ingestResult && (
+                  <Callout.Root color="green" size="1">
+                    <Callout.Icon>
+                      <CheckCircle2 size={15} />
+                    </Callout.Icon>
+                    <Flex direction="column" gap="1">
+                      <Callout.Text>
+                        Ingest complete: {ingestResult.newArticlesAdded} added,{' '}
+                        {ingestResult.skippedExisting} existing skipped (
+                        {ingestResult.itemsDiscovered} items across {ingestResult.sourcesProcessed}{' '}
+                        feeds).
+                      </Callout.Text>
+                      {ingestResult.errors.length > 0 && (
+                        <Box asChild pl="4" m="0">
+                          <ul>
+                            {ingestResult.errors.map((err, idx) => (
+                              <li key={idx}>
+                                <Text size="1" color="red">
+                                  {err}
+                                </Text>
+                              </li>
+                            ))}
+                          </ul>
+                        </Box>
+                      )}
+                    </Flex>
+                  </Callout.Root>
+                )}
+
+                {backfillResult && (
+                  <Callout.Root color="gray" size="1">
+                    <Callout.Icon>
+                      <CheckCircle2 size={15} />
+                    </Callout.Icon>
+                    <Callout.Text>
+                      Backfill complete: scanned {backfillResult.scanned}, updated{' '}
+                      {backfillResult.updated}, pools rebuilt.
+                    </Callout.Text>
+                  </Callout.Root>
+                )}
+              </Flex>
+            </Card>
+
+            {/* Add Feed Form */}
+            <Card size="3" variant="surface">
+              <Heading as="h2" size="3" mb="3">
+                Add RSS / Atom Feed
+              </Heading>
+              <form onSubmit={(e) => void handleAddSource(e)}>
+                <Flex direction="column" gap="3">
+                  <Grid columns={{ initial: '1', sm: '2' }} gap="3">
+                    <Flex direction="column" gap="1">
+                      <Text as="label" htmlFor="feed-name" size="1" weight="medium" color="gray">
+                        Display Name
+                      </Text>
+                      <TextField.Root
+                        id="feed-name"
+                        type="text"
+                        placeholder="e.g. Julia Evans"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        disabled={isSaving}
+                      />
+                    </Flex>
+                    <Flex direction="column" gap="1">
+                      <Text as="label" htmlFor="feed-url" size="1" weight="medium" color="gray">
+                        Feed URL
+                      </Text>
+                      <TextField.Root
+                        id="feed-url"
+                        type="url"
+                        placeholder="https://example.com/feed.xml"
+                        value={newUrl}
+                        onChange={(e) => setNewUrl(e.target.value)}
+                        disabled={isSaving}
+                      />
+                    </Flex>
+                  </Grid>
+
+                  <Flex direction="column" gap="2">
+                    <Text size="1" weight="medium" color="gray">
+                      Fallback Tags (optional, up to 3)
+                    </Text>
+                    <Flex gap="1" wrap="wrap">
+                      {FIXED_TAXONOMY.map((tag) => {
+                        const selected = newTags.includes(tag);
+                        const maxedOut = !selected && newTags.length >= MAX_TAGS_PER_ARTICLE;
+                        return (
+                          <Button
+                            key={tag}
+                            type="button"
+                            size="1"
+                            radius="full"
+                            disabled={isSaving || maxedOut}
+                            variant={selected ? 'solid' : 'soft'}
+                            highContrast={selected}
+                            onClick={() => toggleNewTag(tag)}
+                          >
+                            {TAXONOMY_LABELS[tag]}
+                          </Button>
+                        );
+                      })}
+                    </Flex>
+                  </Flex>
+
+                  <Box pt="1">
+                    <Button type="submit" size="2" variant="solid" highContrast disabled={isSaving}>
+                      <Plus size={14} />
+                      {isSaving ? 'Saving…' : 'Add Feed'}
+                    </Button>
+                  </Box>
+                </Flex>
+              </form>
+            </Card>
+
+            {/* Configured Feeds List */}
+            <Card size="3" variant="surface">
+              <Flex align="center" justify="between" mb="3">
+                <Heading as="h2" size="3">
+                  Configured Feeds
+                </Heading>
+                <Badge size="1" variant="soft">
+                  {sources.length} feeds
+                </Badge>
+              </Flex>
+
+              {isLoadingSources ? (
+                <Flex direction="column" gap="3">
+                  {[0, 1, 2].map((idx) => (
+                    <Skeleton key={idx} width="100%" height="44px" />
+                  ))}
+                </Flex>
+              ) : sources.length === 0 ? (
+                <Flex direction="column" align="center" gap="2" py="6">
+                  <Rss size={20} color="var(--gray-9)" />
+                  <Text size="2" color="gray">
+                    No feeds configured yet.
+                  </Text>
+                </Flex>
+              ) : (
+                <Flex direction="column">
+                  {sources.map((source, idx) => (
+                    <Fragment key={source.url}>
+                      {idx > 0 && <Separator size="4" />}
+                      <Flex align="center" justify="between" gap="3" py="3" wrap="wrap">
+                        <Flex direction="column" gap="1" style={{ minWidth: 0, flex: 1 }}>
+                          <Flex align="center" gap="2" wrap="wrap">
+                            <Text size="2" weight="medium">
+                              {source.name}
+                            </Text>
+                            {source.tags?.map((tag) => (
+                              <Badge
+                                key={tag}
+                                size="1"
+                                variant="soft"
+                                style={{ fontFamily: 'var(--code-font-family)' }}
+                              >
+                                #{tag}
+                              </Badge>
+                            ))}
+                          </Flex>
+                          <RadixLink
+                            href={source.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            size="1"
+                            color="gray"
+                            style={{
+                              fontFamily: 'var(--code-font-family)',
+                              wordBreak: 'break-all',
+                            }}
+                          >
+                            {source.url}{' '}
+                            <ArrowUpRight
+                              size={12}
+                              style={{ display: 'inline', verticalAlign: '-1px' }}
+                            />
+                          </RadixLink>
+                        </Flex>
+
+                        <Button
+                          type="button"
+                          size="1"
+                          variant="outline"
+                          color="red"
+                          disabled={isSaving}
+                          onClick={() => void handleRemoveSource(source.url)}
+                          title={`Remove ${source.name}`}
+                        >
+                          <Trash2 size={13} />
+                          Remove
+                        </Button>
+                      </Flex>
+                    </Fragment>
+                  ))}
+                </Flex>
+              )}
+            </Card>
+          </Flex>
+        </main>
+      </Container>
+    </Box>
   );
 }

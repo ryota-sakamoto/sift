@@ -1,3 +1,4 @@
+import { Badge, Box, Button, Card, Flex, Heading, Link, Separator, Text } from '@radix-ui/themes';
 import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
 import type { Article } from '@shared/types';
 import { ArrowUpRight, Bookmark, Check, Clock, EyeOff, RotateCcw } from 'lucide-react';
@@ -35,143 +36,186 @@ export function ArticleCard({
 }: ArticleCardProps) {
   if (mode === 'discover' && dismissedAs) {
     return (
-      <article className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-200 bg-zinc-50/70 p-6 text-center">
-        <p className="text-sm font-medium text-zinc-600">{DISMISSED_COPY[dismissedAs]}</p>
-        <p className="line-clamp-1 max-w-full text-xs text-zinc-400">{article.title}</p>
-        <button
-          type="button"
-          disabled={isUpdating}
-          onClick={() => onStatusChange(article.id, 'unread')}
-          className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 disabled:opacity-50"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Undo
-        </button>
-      </article>
+      <Card size="2" variant="ghost" className="sift-card-dismissed">
+        <Flex direction="column" align="center" gap="3" p="4" style={{ textAlign: 'center' }}>
+          <Text size="2" weight="medium" color="gray">
+            {DISMISSED_COPY[dismissedAs]}
+          </Text>
+          <Text size="1" color="gray" truncate style={{ maxWidth: '100%' }}>
+            {article.title}
+          </Text>
+          <Button
+            type="button"
+            size="1"
+            variant="outline"
+            disabled={isUpdating}
+            onClick={() => onStatusChange(article.id, 'unread')}
+          >
+            <RotateCcw size={13} />
+            Undo
+          </Button>
+        </Flex>
+      </Card>
     );
   }
 
   return (
-    <article className="group flex h-full flex-col justify-between rounded-xl border border-zinc-200/90 bg-white p-5 shadow-2xs transition duration-150 hover:border-zinc-300 hover:shadow-sm">
-      <div>
-        {/* Source, YYYY-MM, Reading Time */}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-medium text-zinc-700">{article.sourceName}</span>
-            <span aria-hidden="true" className="text-zinc-300">
-              ·
-            </span>
-            <time dateTime={article.publishedAt} className="shrink-0 font-mono text-[11px]">
-              {formatYearMonth(article.publishedAt)}
-            </time>
-          </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
-            <Clock className="h-3 w-3 text-zinc-400" strokeWidth={2} />
-            {article.readingTimeMin}m
-          </span>
-        </div>
+    <Card size="2" variant="surface" className="sift-card">
+      <Flex direction="column" justify="between" gap="4" style={{ height: '100%' }}>
+        <Box>
+          {/* Source, YYYY-MM, Reading Time */}
+          <Flex align="center" justify="between" gap="2" mb="2">
+            <Flex align="center" gap="1" style={{ minWidth: 0 }}>
+              <Text size="1" weight="medium" color="gray" truncate>
+                {article.sourceName}
+              </Text>
+              <Text size="1" color="gray" aria-hidden="true">
+                ·
+              </Text>
+              <Text
+                size="1"
+                color="gray"
+                asChild
+                style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
+              >
+                <time dateTime={article.publishedAt}>{formatYearMonth(article.publishedAt)}</time>
+              </Text>
+            </Flex>
 
-        {/* Clickable Title */}
-        <h2 className="mb-2.5 text-[17px] leading-snug font-semibold tracking-tight text-zinc-900">
-          <a
-            href={article.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-start gap-1 decoration-zinc-300 underline-offset-4 hover:text-zinc-700 hover:underline focus:outline-none"
-          >
-            <span>{article.title}</span>
-            <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400 opacity-70 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-zinc-700 group-hover:opacity-100" />
-          </a>
-        </h2>
+            <Badge size="1" variant="soft" radius="full" style={{ flexShrink: 0 }}>
+              <Clock size={11} strokeWidth={2} />
+              {article.readingTimeMin}m
+            </Badge>
+          </Flex>
 
-        {/* Concise Excerpt Snippet */}
-        <p className="mb-4 text-sm leading-relaxed text-zinc-600">{article.summaryOneLiner}</p>
-      </div>
+          {/* Clickable Title */}
+          <Heading as="h2" size="4" weight="bold" mb="2" style={{ lineHeight: 1.35 }}>
+            <Link
+              href={article.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              highContrast
+              underline="hover"
+            >
+              {article.title}{' '}
+              <ArrowUpRight
+                size={15}
+                style={{ display: 'inline', verticalAlign: '-2px', opacity: 0.6 }}
+              />
+            </Link>
+          </Heading>
 
-      <div className="space-y-4">
-        {/* Fixed Taxonomy Tags */}
-        {article.tags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {article.tags.map((tag) =>
-              onTagClick ? (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => onTagClick(tag)}
-                  className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900"
-                  title={`Filter by #${tag}`}
-                >
-                  #{tag}
-                </button>
-              ) : (
-                <span
-                  key={tag}
-                  className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600"
-                >
-                  #{tag}
-                </span>
-              ),
-            )}
-          </div>
-        )}
+          {/* Concise Excerpt Snippet */}
+          <Text as="p" size="2" color="gray" style={{ lineHeight: 1.6 }}>
+            {article.summaryOneLiner}
+          </Text>
+        </Box>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-1.5 border-t border-zinc-100 pt-3">
-          {mode === 'discover' ? (
-            <>
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={() => onStatusChange(article.id, 'bookmarked')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-amber-300 hover:bg-amber-50/70 hover:text-amber-800 disabled:opacity-50"
-              >
-                <Bookmark className="h-3.5 w-3.5" strokeWidth={2} />
-                Bookmark
-              </button>
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={() => onStatusChange(article.id, 'done')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50/70 hover:text-emerald-800 disabled:opacity-50"
-              >
-                <Check className="h-3.5 w-3.5" strokeWidth={2} />
-                Done
-              </button>
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={() => onStatusChange(article.id, 'muted')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-500 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50"
-                title="Mute this article permanently"
-              >
-                <EyeOff className="h-3.5 w-3.5" strokeWidth={2} />
-                <span>Mute</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={() => onStatusChange(article.id, 'done')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50/70 hover:text-emerald-800 disabled:opacity-50"
-              >
-                <Check className="h-3.5 w-3.5" strokeWidth={2} />
-                Mark Done
-              </button>
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={() => onStatusChange(article.id, 'unread')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
-                Return to Pool
-              </button>
-            </>
+        <Flex direction="column" gap="3">
+          {/* Fixed Taxonomy Tags */}
+          {article.tags.length > 0 && (
+            <Flex align="center" gap="1" wrap="wrap">
+              {article.tags.map((tag) =>
+                onTagClick ? (
+                  <Button
+                    key={tag}
+                    type="button"
+                    size="1"
+                    variant="soft"
+                    onClick={() => onTagClick(tag)}
+                    title={`Filter by #${tag}`}
+                    style={{ fontFamily: 'var(--code-font-family)', height: 22, paddingInline: 8 }}
+                  >
+                    #{tag}
+                  </Button>
+                ) : (
+                  <Badge
+                    key={tag}
+                    size="1"
+                    variant="soft"
+                    style={{ fontFamily: 'var(--code-font-family)' }}
+                  >
+                    #{tag}
+                  </Badge>
+                ),
+              )}
+            </Flex>
           )}
-        </div>
-      </div>
-    </article>
+
+          <Separator size="4" />
+
+          {/* Action Buttons */}
+          <Flex align="center" gap="2">
+            {mode === 'discover' ? (
+              <>
+                <Button
+                  type="button"
+                  size="1"
+                  variant="outline"
+                  color="amber"
+                  disabled={isUpdating}
+                  onClick={() => onStatusChange(article.id, 'bookmarked')}
+                  style={{ flex: 1 }}
+                >
+                  <Bookmark size={13} strokeWidth={2} />
+                  Bookmark
+                </Button>
+                <Button
+                  type="button"
+                  size="1"
+                  variant="outline"
+                  color="green"
+                  disabled={isUpdating}
+                  onClick={() => onStatusChange(article.id, 'done')}
+                  style={{ flex: 1 }}
+                >
+                  <Check size={13} strokeWidth={2} />
+                  Done
+                </Button>
+                <Button
+                  type="button"
+                  size="1"
+                  variant="outline"
+                  color="gray"
+                  disabled={isUpdating}
+                  onClick={() => onStatusChange(article.id, 'muted')}
+                  title="Mute this article permanently"
+                >
+                  <EyeOff size={13} strokeWidth={2} />
+                  Mute
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  size="1"
+                  variant="outline"
+                  color="green"
+                  disabled={isUpdating}
+                  onClick={() => onStatusChange(article.id, 'done')}
+                  style={{ flex: 1 }}
+                >
+                  <Check size={13} strokeWidth={2} />
+                  Mark Done
+                </Button>
+                <Button
+                  type="button"
+                  size="1"
+                  variant="outline"
+                  color="gray"
+                  disabled={isUpdating}
+                  onClick={() => onStatusChange(article.id, 'unread')}
+                  style={{ flex: 1 }}
+                >
+                  <RotateCcw size={13} strokeWidth={2} />
+                  Return to Pool
+                </Button>
+              </>
+            )}
+          </Flex>
+        </Flex>
+      </Flex>
+    </Card>
   );
 }

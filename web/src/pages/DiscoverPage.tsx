@@ -1,6 +1,19 @@
+import {
+  Box,
+  Button,
+  Callout,
+  Card,
+  Container,
+  Flex,
+  Grid,
+  Heading,
+  Link as RadixLink,
+  Skeleton,
+  Text,
+} from '@radix-ui/themes';
 import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
 import type { Article, RandomQueryFilters } from '@shared/types';
-import { RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { AlertCircle, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { fetchRandomArticles, updateArticleStatus } from '../api';
@@ -197,140 +210,171 @@ export function DiscoverPage() {
     filters.tag !== null || filters.length !== 'any' || filters.era !== 'any';
 
   return (
-    <div className="min-h-screen bg-stone-50 text-zinc-900">
+    <Box minHeight="100vh">
       <TopBar />
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {error && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-          >
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="text-xs font-medium text-rose-700 underline hover:text-rose-900"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+      <Container asChild size="4" px={{ initial: '4', sm: '6' }} py={{ initial: '5', sm: '6' }}>
+        <main>
+          <Flex direction="column" gap="5">
+            {error && (
+              <Callout.Root color="red" role="alert">
+                <Callout.Icon>
+                  <AlertCircle size={16} />
+                </Callout.Icon>
+                <Flex align="center" justify="between" gap="3" style={{ width: '100%' }}>
+                  <Callout.Text>{error}</Callout.Text>
+                  <Button
+                    type="button"
+                    size="1"
+                    variant="ghost"
+                    color="red"
+                    onClick={() => setError(null)}
+                  >
+                    Dismiss
+                  </Button>
+                </Flex>
+              </Callout.Root>
+            )}
 
-        {luckyNotice && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            <span>
-              Popup was blocked. Open your lucky pick:{' '}
-              <a
-                href={luckyNotice.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold underline"
-              >
-                {luckyNotice.title}
-              </a>
-            </span>
-            <button
-              type="button"
-              onClick={() => setLuckyNotice(null)}
-              className="text-xs font-medium text-amber-800 underline"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        <FilterBar
-          filters={filters}
-          onChange={handleFilterChange}
-          onReroll={handleReroll}
-          onLucky={() => void handleLucky()}
-          isLoading={isLoading}
-          isLuckyLoading={isLuckyLoading}
-          disabled={isLoading}
-        />
-
-        {isLoading ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: filters.count }).map((_, idx) => (
-              <div
-                key={idx}
-                className="flex h-64 animate-pulse flex-col justify-between rounded-xl border border-zinc-200/80 bg-white p-5"
-              >
-                <div>
-                  <div className="mb-3 flex justify-between">
-                    <div className="h-3 w-28 rounded bg-zinc-200/80" />
-                    <div className="h-4 w-10 rounded-full bg-zinc-100" />
-                  </div>
-                  <div className="mb-2 h-5 w-11/12 rounded bg-zinc-200" />
-                  <div className="mb-4 h-5 w-2/3 rounded bg-zinc-200" />
-                  <div className="mb-2 h-3.5 w-full rounded bg-zinc-100" />
-                  <div className="h-3.5 w-5/6 rounded bg-zinc-100" />
-                </div>
-                <div className="flex gap-2 border-t border-zinc-100 pt-3">
-                  <div className="h-7 flex-1 rounded-lg bg-zinc-100" />
-                  <div className="h-7 flex-1 rounded-lg bg-zinc-100" />
-                  <div className="h-7 w-16 rounded-lg bg-zinc-100" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : articles.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-200 bg-white/70 px-6 py-16 text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
-              <SlidersHorizontal className="h-5 w-5" strokeWidth={1.75} />
-            </div>
-            <h2 className="text-base font-semibold text-zinc-900">No articles match right now</h2>
-            <p className="mt-1 max-w-md text-sm text-zinc-500">
-              {hasActiveFilters
-                ? 'Try relaxing a filter, or reroll after new feeds are ingested.'
-                : 'Your pool is empty or all eligible articles are currently on 7-day cooldown. Manage feeds and run ingestion from Admin.'}
-            </p>
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-              {hasActiveFilters ? (
-                <button
-                  type="button"
-                  onClick={() => handleFilterChange(DEFAULT_FILTERS)}
-                  className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50"
+            {luckyNotice && (
+              <Callout.Root color="amber">
+                <Callout.Icon>
+                  <Sparkles size={16} />
+                </Callout.Icon>
+                <Flex
+                  align="center"
+                  justify="between"
+                  gap="3"
+                  wrap="wrap"
+                  style={{ width: '100%' }}
                 >
-                  Reset filters
-                </button>
-              ) : (
-                <Link
-                  to="/admin"
-                  className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50"
+                  <Callout.Text>
+                    Popup was blocked. Open your lucky pick:{' '}
+                    <RadixLink
+                      href={luckyNotice.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      weight="bold"
+                      underline="always"
+                    >
+                      {luckyNotice.title}
+                    </RadixLink>
+                  </Callout.Text>
+                  <Button
+                    type="button"
+                    size="1"
+                    variant="ghost"
+                    color="amber"
+                    onClick={() => setLuckyNotice(null)}
+                  >
+                    Dismiss
+                  </Button>
+                </Flex>
+              </Callout.Root>
+            )}
+
+            <FilterBar
+              filters={filters}
+              onChange={handleFilterChange}
+              onReroll={handleReroll}
+              onLucky={() => void handleLucky()}
+              isLoading={isLoading}
+              isLuckyLoading={isLuckyLoading}
+              disabled={isLoading}
+            />
+
+            {isLoading ? (
+              <Grid columns={{ initial: '1', sm: '2', md: '3' }} gap="4">
+                {Array.from({ length: filters.count }).map((_, idx) => (
+                  <Card key={idx} size="2">
+                    <Flex direction="column" gap="3">
+                      <Flex justify="between">
+                        <Skeleton width="45%" height="14px" />
+                        <Skeleton width="36px" height="16px" />
+                      </Flex>
+                      <Skeleton width="92%" height="22px" />
+                      <Skeleton width="68%" height="22px" />
+                      <Skeleton width="100%" height="15px" />
+                      <Skeleton width="82%" height="15px" />
+                      <Flex gap="2" mt="2">
+                        <Skeleton width="100%" height="28px" />
+                        <Skeleton width="100%" height="28px" />
+                        <Skeleton width="64px" height="28px" />
+                      </Flex>
+                    </Flex>
+                  </Card>
+                ))}
+              </Grid>
+            ) : articles.length === 0 ? (
+              <Card size="4" variant="surface" className="sift-empty-state">
+                <Flex
+                  direction="column"
+                  align="center"
+                  gap="3"
+                  py="6"
+                  style={{ textAlign: 'center' }}
                 >
-                  Open Admin
-                </Link>
-              )}
-              <button
-                type="button"
-                onClick={handleReroll}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800"
+                  <SlidersHorizontal size={22} strokeWidth={1.75} color="var(--gray-9)" />
+                  <Heading as="h2" size="4">
+                    No articles match right now
+                  </Heading>
+                  <Text size="2" color="gray" style={{ maxWidth: 440 }}>
+                    {hasActiveFilters
+                      ? 'Try relaxing a filter, or reroll after new feeds are ingested.'
+                      : 'Your pool is empty or all eligible articles are currently on 7-day cooldown. Manage feeds and run ingestion from Admin.'}
+                  </Text>
+                  <Flex align="center" justify="center" gap="2" wrap="wrap" mt="2">
+                    {hasActiveFilters ? (
+                      <Button
+                        type="button"
+                        size="2"
+                        variant="outline"
+                        onClick={() => handleFilterChange(DEFAULT_FILTERS)}
+                      >
+                        Reset filters
+                      </Button>
+                    ) : (
+                      <Button asChild size="2" variant="outline">
+                        <Link to="/admin">Open Admin</Link>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="2"
+                      variant="solid"
+                      highContrast
+                      onClick={handleReroll}
+                    >
+                      <RefreshCw size={14} />
+                      Try Reroll
+                    </Button>
+                  </Flex>
+                </Flex>
+              </Card>
+            ) : (
+              <Grid
+                asChild
+                columns={{ initial: '1', sm: '2', md: '3' }}
+                gap="4"
+                aria-label="Curated article hand"
               >
-                <RefreshCw className="h-4 w-4" />
-                Try Reroll
-              </button>
-            </div>
-          </div>
-        ) : (
-          <section
-            aria-label="Curated article hand"
-            className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
-          >
-            {articles.map((article) => (
-              <ArticleCard
-                key={article.id}
-                article={article}
-                dismissedAs={dismissedMap[article.id]}
-                isUpdating={updatingIds.has(article.id)}
-                onStatusChange={handleStatusChange}
-                onTagClick={handleTagBadgeClick}
-              />
-            ))}
-          </section>
-        )}
-      </main>
-    </div>
+                <section>
+                  {articles.map((article) => (
+                    <ArticleCard
+                      key={article.id}
+                      article={article}
+                      dismissedAs={dismissedMap[article.id]}
+                      isUpdating={updatingIds.has(article.id)}
+                      onStatusChange={handleStatusChange}
+                      onTagClick={handleTagBadgeClick}
+                    />
+                  ))}
+                </section>
+              </Grid>
+            )}
+          </Flex>
+        </main>
+      </Container>
+    </Box>
   );
 }

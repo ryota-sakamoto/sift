@@ -1,3 +1,4 @@
+import { Theme } from '@radix-ui/themes';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
@@ -10,6 +11,8 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    <App />
+    <Theme appearance="light" accentColor="gray" grayColor="sand" radius="medium" scaling="100%">
+      <App />
+    </Theme>
   </StrictMode>,
 );

@@ -4,13 +4,13 @@ Guidelines for coding agents working in this repository (`sift`).
 
 ## Project Overview
 
-Minimalist personal technical article randomizer deployed as a single Cloudflare Worker serving both a Hono API (`/api/*`) and a React + Tailwind CSS SPA (`dist/web` via Cloudflare Workers Static Assets). Storage is **Cloudflare KV only** (no SQL / D1) with deterministic RSS ingestion and tagging (no LLM dependency).
+Minimalist personal technical article randomizer deployed as a single Cloudflare Worker serving both a Hono API (`/api/*`) and a React + Radix Themes SPA (`dist/web` via Cloudflare Workers Static Assets). Storage is **Cloudflare KV only** (no SQL / D1) with deterministic RSS ingestion and tagging (no LLM dependency).
 
 ## Repository Layout
 
 - `shared/` — Types and fixed tag taxonomy shared by Worker and frontend (`@shared/*` alias).
 - `src/` — Cloudflare Worker backend (Hono routes, KV store, RSS/Atom parser, HTML text cleaner, deterministic keyword/category tagger, ingestion/backfill pipelines, cron handler) and colocated `*.test.ts` Vitest tests (`src/test-utils/mock-kv.ts` for the in-memory `KVNamespace` mock).
-- `web/` — React 19 + TypeScript + Vite + Tailwind CSS v4 frontend (colocate frontend tests as `*.test.ts` / `*.test.tsx`).
+- `web/` — React 19 + TypeScript + Vite + React Router + Radix Themes (`@radix-ui/themes`) frontend (colocate frontend tests as `*.test.ts` / `*.test.tsx`).
 
 ## Commands
 
