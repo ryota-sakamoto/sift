@@ -12,6 +12,7 @@ describe('RSS & Atom parsing', () => {
             <link>https://example.com/posts/tcp/?utm_source=rss&amp;ref=hn#top</link>
             <pubDate>Tue, 14 Jan 2025 10:00:00 GMT</pubDate>
             <description>Short teaser</description>
+            <category>Networking</category>
             <content:encoded><![CDATA[<p>Deep dive into BBR and CUBIC congestion windows.</p>]]></content:encoded>
           </item>
         </channel>
@@ -23,6 +24,7 @@ describe('RSS & Atom parsing', () => {
     expect(items[0]!.canonicalUrl).toBe('https://example.com/posts/tcp');
     expect(items[0]!.cleanText).toContain('BBR and CUBIC');
     expect(items[0]!.publishedAt).toBe('2025-01-14T10:00:00.000Z');
+    expect(items[0]!.categories).toEqual(['Networking']);
   });
 
   it('parses Atom feeds with alternate link and escaped HTML content', () => {

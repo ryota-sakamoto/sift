@@ -1,17 +1,13 @@
 import { Hono } from 'hono';
 import {
   FIXED_TAXONOMY,
+  MAX_TAGS_PER_ARTICLE,
   isArticleStatus,
   isTaxonomyTag,
   type TaxonomyTag,
 } from '../../shared/taxonomy';
 import type { EraFilter, FeedSource, LengthFilter } from '../../shared/types';
-import {
-  runBackfill,
-  runIngestion,
-  type BackfillOptions,
-  type IngestDependencies,
-} from '../ingest';
+import { runBackfill, runIngestion, type IngestDependencies } from '../ingest';
 import { SiftKvStore } from '../kv';
 import { DEFAULT_COOLDOWN_TTL_SECONDS, type Env } from '../types';
 
@@ -20,7 +16,6 @@ const VALID_ERAS: ReadonlySet<EraFilter> = new Set(['any', 'recent', 'classic'])
 
 export interface ApiRouteOverrides {
   ingestDeps?: IngestDependencies;
-  backfillDeps?: Pick<BackfillOptions, 'classifier' | 'fetchFn'>;
   now?: () => number;
   rng?: () => number;
 }
@@ -157,23 +152,7 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
   });
 
   api.post('/admin/backfill', async (c) => {
-    let force = false;
-    let limit: number | undefined;
-    try {
-      const body = (await c.req.json()) as { force?: boolean; limit?: number } | null;
-      if (body && typeof body.force === 'boolean') force = body.force;
-      if (body && typeof body.limit === 'number' && body.limit > 0) {
-        limit = Math.floor(body.limit);
-      }
-    } catch {
-      // Empty body is fine
-    }
-
-    const summary = await runBackfill(c.env, {
-      ...overrides.backfillDeps,
-      force,
-      limit,
-    });
+    const summary = await runBackfill(c.env);
     return c.json(summary);
   });
 
@@ -201,7 +180,7 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
         : null;
 
     if (!rawList) {
-      return c.json({ error: 'Expected an array of { name, url } feed sources' }, 400);
+      return c.json({ error: 'Expected an array of { name, url, tags? } feed sources' }, 400);
     }
 
     const validated: FeedSource[] = [];
@@ -220,7 +199,22 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
       if (!name || !/^https?:\/\//i.test(url)) {
         return c.json({ error: `Invalid feed source entry: ${JSON.stringify(item)}` }, 400);
       }
-      validated.push({ name, url });
+
+      const rawTags = (item as { tags?: unknown }).tags;
+      let tags: TaxonomyTag[] | undefined;
+      if (Array.isArray(rawTags)) {
+        tags = [];
+        for (const rawTag of rawTags) {
+          if (typeof rawTag !== 'string') continue;
+          const norm = rawTag.trim().toLowerCase();
+          if (isTaxonomyTag(norm) && !tags.includes(norm)) {
+            tags.push(norm);
+            if (tags.length >= MAX_TAGS_PER_ARTICLE) break;
+          }
+        }
+      }
+
+      validated.push(tags && tags.length > 0 ? { name, url, tags } : { name, url });
     }
 
     const store = new SiftKvStore(c.env.SIFT_KV);

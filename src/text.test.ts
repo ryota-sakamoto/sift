@@ -4,6 +4,7 @@ import {
   decodeHtmlEntities,
   estimateReadingTimeMin,
   extractMainTextFromHtml,
+  extractSummarySnippet,
   stripHtmlToText,
 } from './text';
 
@@ -36,6 +37,16 @@ describe('text utilities', () => {
     const excerpt = buildRawExcerpt(text, 200);
     expect(excerpt.length).toBeLessThanOrEqual(201);
     expect(excerpt.endsWith('…')).toBe(true);
+  });
+
+  it('extracts a clean sentence-bounded summary snippet', () => {
+    const text =
+      'TCP congestion control determines how fast packets enter the network without causing queues to overflow. In this post we trace BBR and CUBIC side by side across noisy wireless links and compare their tail latency behavior.';
+    const snippet = extractSummarySnippet(text, 'Fallback', 160);
+    expect(snippet).toBe(
+      'TCP congestion control determines how fast packets enter the network without causing queues to overflow.',
+    );
+    expect(extractSummarySnippet('', 'Fallback Title')).toBe('Fallback Title');
   });
 
   it('estimates reading time with minimum 1 minute', () => {

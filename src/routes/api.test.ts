@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CURRENT_CLASSIFIER_VERSION } from '../../shared/taxonomy';
 import type {
   Article,
   BackfillSummary,
   IngestSummary,
   RandomArticlesResponse,
 } from '../../shared/types';
-import type { ArticleClassifier } from '../classifier';
 import { createApp } from '../index';
 import { KV_KEYS, SiftKvStore } from '../kv';
 import { MemoryKVNamespace } from '../test-utils/mock-kv';
@@ -21,10 +19,7 @@ function makeArticle(overrides: Partial<Article> & { id: string }): Article {
     rawExcerpt: 'Technical deep dive excerpt.',
     readingTimeMin: 10,
     summaryOneLiner: 'Why this article is genuinely interesting.',
-    articleType: 'deep-dive',
-    evergreenScore: 4,
     tags: ['networking'],
-    classifierVersion: CURRENT_CLASSIFIER_VERSION,
     status: 'unread',
     ...overrides,
   };
@@ -66,17 +61,15 @@ describe('Sift API & KV Pool behavior', () => {
         tags: ['database'],
       }),
       makeArticle({
-        id: 'news1',
+        id: 'done1',
         sourceName: 'Source D',
-        articleType: 'news', // ineligible
-        evergreenScore: 5,
+        status: 'done', // ineligible
         tags: ['linux'],
       }),
       makeArticle({
-        id: 'low1',
+        id: 'muted1',
         sourceName: 'Source E',
-        articleType: 'deep-dive',
-        evergreenScore: 2, // ineligible
+        status: 'muted', // ineligible
         tags: ['linux'],
       }),
     ];
@@ -86,7 +79,7 @@ describe('Sift API & KV Pool behavior', () => {
     }
     await store.rebuildAllPools(seed);
 
-    // Check pool eligibility strictly excludes news & evergreenScore < 3
+    // Check pool eligibility includes only unread articles
     expect(await store.getPool(KV_KEYS.poolDefault)).toEqual(['a1', 'a2', 'a3', 'a4']);
     expect(await store.getPool(KV_KEYS.poolTag('linux'))).toEqual(['a1', 'a2', 'a3']);
 
@@ -189,10 +182,12 @@ describe('Sift API & KV Pool behavior', () => {
     expect(listAfterUndo.articles).toHaveLength(0);
   });
 
-  it('runs admin ingest and backfill cleanly', async () => {
+  it('runs admin ingest and backfill deterministically without any LLM', async () => {
     const mockKv = new MemoryKVNamespace();
     const store = new SiftKvStore(mockKv.asKVNamespace());
-    await store.putSources([{ name: 'Test Feed', url: 'https://feed.example.com/rss.xml' }]);
+    await store.putSources([
+      { name: 'Test Feed', url: 'https://feed.example.com/rss.xml', tags: ['architecture'] },
+    ]);
 
     const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
       <rss version="2.0"><channel><title>Test Feed</title>
@@ -200,13 +195,14 @@ describe('Sift API & KV Pool behavior', () => {
           <title>LSM Trees Under Heavy Write Load</title>
           <link>https://feed.example.com/lsm-trees</link>
           <pubDate>Mon, 01 Dec 2025 12:00:00 GMT</pubDate>
-          <description>${'Compaction trade-offs in RocksDB and LevelDB. '.repeat(20)}</description>
+          <category>Database</category>
+          <description>${'LSM compaction and write latency benchmarks in RocksDB. '.repeat(15)}</description>
         </item>
         <item>
-          <title>Join Us at Conference 2026</title>
-          <link>https://feed.example.com/conf-promo</link>
+          <title>Lessons From Scaling Our Team</title>
+          <link>https://feed.example.com/scaling-team</link>
           <pubDate>Tue, 02 Dec 2025 12:00:00 GMT</pubDate>
-          <description>${'Buy early bird tickets to our annual keynote. '.repeat(20)}</description>
+          <description>${'Practical notes on engineering culture and weekly planning. '.repeat(15)}</description>
         </item>
       </channel></rss>`;
 
@@ -216,28 +212,8 @@ describe('Sift API & KV Pool behavior', () => {
         headers: { 'Content-Type': 'application/rss+xml' },
       });
 
-    const mockClassifier: ArticleClassifier = {
-      async classify(input) {
-        if (input.title.includes('Conference')) {
-          return {
-            summaryOneLiner: 'Conference registration promo.',
-            articleType: 'pr-event',
-            evergreenScore: 1,
-            tags: [],
-          };
-        }
-        return {
-          summaryOneLiner: 'Breaks down LSM compaction amplification and write stalls.',
-          articleType: 'deep-dive',
-          evergreenScore: 5,
-          tags: ['database', 'performance'],
-        };
-      },
-    };
-
     const app = createApp({
-      ingestDeps: { fetchFn: mockFetch, classifier: mockClassifier, fetchFullPageWhenShort: false },
-      backfillDeps: { fetchFn: mockFetch, classifier: mockClassifier },
+      ingestDeps: { fetchFn: mockFetch, fetchFullPageWhenShort: false },
     });
     const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
 
@@ -249,10 +225,11 @@ describe('Sift API & KV Pool behavior', () => {
     expect(summary.newArticlesAdded).toBe(2);
     expect(summary.errors).toEqual([]);
 
-    // Only the deep-dive article should be in pool:default (pr-event excluded)
+    // Both unread articles are in pool:default; database-tagged article is in pool:tag:database
     const defaultPool = await store.getPool(KV_KEYS.poolDefault);
-    expect(defaultPool).toHaveLength(1);
-    expect(await store.getPool(KV_KEYS.poolTag('database'))).toEqual(defaultPool);
+    expect(defaultPool).toHaveLength(2);
+    expect(await store.getPool(KV_KEYS.poolTag('database'))).toHaveLength(1);
+    expect(await store.getPool(KV_KEYS.poolTag('architecture'))).toHaveLength(1);
 
     // Second ingest deduplicates both articles
     const ingestRes2 = await app.request('/api/admin/ingest', { method: 'POST' }, env);
@@ -260,20 +237,11 @@ describe('Sift API & KV Pool behavior', () => {
     expect(summary2.newArticlesAdded).toBe(0);
     expect(summary2.skippedExisting).toBe(2);
 
-    // Backfill with force=true re-classifies and rebuilds pools
-    const backfillRes = await app.request(
-      '/api/admin/backfill',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force: true }),
-      },
-      env,
-    );
+    // Backfill re-derives tags & rebuilds pools cleanly
+    const backfillRes = await app.request('/api/admin/backfill', { method: 'POST' }, env);
     expect(backfillRes.status).toBe(200);
     const backfillSummary = (await backfillRes.json()) as BackfillSummary;
     expect(backfillSummary.scanned).toBe(2);
-    expect(backfillSummary.reclassified).toBe(2);
     expect(backfillSummary.poolsRebuilt).toBe(true);
   });
 });

@@ -1,10 +1,4 @@
-import {
-  EXCLUDED_POOL_ARTICLE_TYPES,
-  FIXED_TAXONOMY,
-  MIN_EVERGREEN_SCORE_FOR_POOL,
-  type ArticleStatus,
-  type TaxonomyTag,
-} from '../shared/taxonomy';
+import { FIXED_TAXONOMY, type ArticleStatus, type TaxonomyTag } from '../shared/taxonomy';
 import type { Article, EraFilter, FeedSource, LengthFilter } from '../shared/types';
 import { DEFAULT_COOLDOWN_TTL_SECONDS, DEFAULT_FEED_SOURCES } from './types';
 
@@ -18,11 +12,7 @@ export const KV_KEYS = {
 } as const;
 
 export function isArticleEligibleForPool(article: Article): boolean {
-  return (
-    article.status === 'unread' &&
-    !EXCLUDED_POOL_ARTICLE_TYPES.has(article.articleType) &&
-    article.evergreenScore >= MIN_EVERGREEN_SCORE_FOR_POOL
-  );
+  return article.status === 'unread';
 }
 
 export function matchesLengthFilter(article: Article, length: LengthFilter): boolean {

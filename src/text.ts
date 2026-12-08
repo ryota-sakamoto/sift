@@ -83,7 +83,7 @@ export function extractMainTextFromHtml(html: string): string {
 }
 
 /**
- * Trims clean text to ~2,000 characters on a word boundary for KV storage and backfill classification.
+ * Trims clean text to ~2,000 characters on a word boundary for KV storage and future backfills.
  */
 export function buildRawExcerpt(cleanText: string, maxChars = MAX_EXCERPT_CHARS): string {
   const normalized = cleanText.replace(/\s+/g, ' ').trim();
@@ -95,6 +95,29 @@ export function buildRawExcerpt(cleanText: string, maxChars = MAX_EXCERPT_CHARS)
     return `${sliced.slice(0, lastSpace).trim()}…`;
   }
   return `${sliced.trim()}…`;
+}
+
+/**
+ * Extracts a concise 1-2 sentence snippet (up to ~220 chars) from clean text for card display.
+ */
+export function extractSummarySnippet(
+  cleanText: string,
+  fallbackTitle: string,
+  maxChars = 220,
+): string {
+  const normalized = cleanText.replace(/\s+/g, ' ').trim();
+  if (!normalized) return fallbackTitle;
+  if (normalized.length <= maxChars) return normalized;
+
+  // Prefer ending cleanly on a sentence boundary within [80, maxChars]
+  const windowText = normalized.slice(0, maxChars);
+  const sentenceMatches = [...windowText.matchAll(/[.!?](?:\s|$)/g)];
+  const lastSentenceEnd = sentenceMatches.at(-1)?.index;
+  if (lastSentenceEnd !== undefined && lastSentenceEnd >= 70) {
+    return windowText.slice(0, lastSentenceEnd + 1).trim();
+  }
+
+  return buildRawExcerpt(normalized, maxChars);
 }
 
 /**

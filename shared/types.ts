@@ -1,4 +1,4 @@
-import type { ArticleStatus, ArticleType, TaxonomyTag } from './taxonomy';
+import type { ArticleStatus, TaxonomyTag } from './taxonomy';
 
 export interface Article {
   id: string;
@@ -6,19 +6,17 @@ export interface Article {
   title: string;
   url: string;
   publishedAt: string; // ISO 8601 string
-  rawExcerpt: string; // First ~2,000 chars of clean text for future tag backfills
+  rawExcerpt: string; // First ~2,000 chars of clean text for future re-tagging/backfills
   readingTimeMin: number;
   summaryOneLiner: string;
-  articleType: ArticleType;
-  evergreenScore: number; // 1..5
   tags: TaxonomyTag[]; // Up to 3 tags from FIXED_TAXONOMY
-  classifierVersion: number;
   status: ArticleStatus;
 }
 
 export interface FeedSource {
   name: string;
   url: string;
+  tags?: TaxonomyTag[];
 }
 
 export type LengthFilter = 'any' | 'quick' | 'medium' | 'deep';
@@ -49,13 +47,12 @@ export interface IngestSummary {
   itemsDiscovered: number;
   newArticlesAdded: number;
   skippedExisting: number;
-  reclassified: number;
   errors: string[];
 }
 
 export interface BackfillSummary {
   scanned: number;
-  reclassified: number;
+  updated: number;
   poolsRebuilt: boolean;
   errors: string[];
 }

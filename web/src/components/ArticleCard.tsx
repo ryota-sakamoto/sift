@@ -1,9 +1,4 @@
-import {
-  ARTICLE_TYPE_LABELS,
-  type ArticleStatus,
-  type ArticleType,
-  type TaxonomyTag,
-} from '@shared/taxonomy';
+import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
 import type { Article } from '@shared/types';
 import { ArrowUpRight, Bookmark, Check, Clock, EyeOff, RotateCcw } from 'lucide-react';
 
@@ -15,15 +10,6 @@ interface ArticleCardProps {
   onTagClick?: (tag: TaxonomyTag) => void;
   mode?: 'discover' | 'bookmark';
 }
-
-const TYPE_STYLES: Record<ArticleType, string> = {
-  'deep-dive': 'bg-indigo-50 text-indigo-700 border-indigo-200/70',
-  postmortem: 'bg-rose-50 text-rose-700 border-rose-200/70',
-  tutorial: 'bg-emerald-50 text-emerald-700 border-emerald-200/70',
-  opinion: 'bg-amber-50 text-amber-800 border-amber-200/70',
-  news: 'bg-zinc-100 text-zinc-600 border-zinc-200',
-  'pr-event': 'bg-zinc-100 text-zinc-500 border-zinc-200',
-};
 
 const DISMISSED_COPY: Record<Exclude<ArticleStatus, 'unread'>, string> = {
   bookmarked: 'Saved to Bookmarks',
@@ -98,39 +84,36 @@ export function ArticleCard({
           </a>
         </h2>
 
-        {/* 1-line LLM Summary */}
+        {/* Concise Excerpt Snippet */}
         <p className="mb-4 text-sm leading-relaxed text-zinc-600">{article.summaryOneLiner}</p>
       </div>
 
       <div className="space-y-4">
-        {/* Article Type & Fixed Taxonomy Tags */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${TYPE_STYLES[article.articleType]}`}
-          >
-            {ARTICLE_TYPE_LABELS[article.articleType]}
-          </span>
-          {article.tags.map((tag) =>
-            onTagClick ? (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => onTagClick(tag)}
-                className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900"
-                title={`Filter by #${tag}`}
-              >
-                #{tag}
-              </button>
-            ) : (
-              <span
-                key={tag}
-                className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600"
-              >
-                #{tag}
-              </span>
-            ),
-          )}
-        </div>
+        {/* Fixed Taxonomy Tags */}
+        {article.tags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {article.tags.map((tag) =>
+              onTagClick ? (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onTagClick(tag)}
+                  className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900"
+                  title={`Filter by #${tag}`}
+                >
+                  #{tag}
+                </button>
+              ) : (
+                <span
+                  key={tag}
+                  className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600"
+                >
+                  #{tag}
+                </span>
+              ),
+            )}
+          </div>
+        )}
 
         {/* Action Buttons */}
         <div className="flex items-center gap-1.5 border-t border-zinc-100 pt-3">

@@ -7,6 +7,7 @@ export interface ParsedFeedItem {
   publishedAt: string; // ISO date
   rawHtml: string;
   cleanText: string;
+  categories: string[];
 }
 
 const TRACKING_PARAMS = new Set([
@@ -83,6 +84,33 @@ function extractTagContent(block: string, tagNames: string[]): string {
     }
   }
   return '';
+}
+
+function extractCategories(block: string): string[] {
+  const categories = new Set<string>();
+
+  // Atom-style <category term="..." label="..." />
+  const attrRegex = /<category\b([^>]*?)\/?>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = attrRegex.exec(block)) !== null) {
+    const attrs = match[1] ?? '';
+    const termMatch = attrs.match(/\b(?:term|label)\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const val = termMatch?.[1] ?? termMatch?.[2];
+    if (val) {
+      const cleaned = decodeHtmlEntities(val).trim();
+      if (cleaned) categories.add(cleaned);
+    }
+  }
+
+  // RSS-style <category>...</category>
+  const elemRegex = /<category(?:\s[^>]*)?>([\s\S]*?)<\/category>/gi;
+  while ((match = elemRegex.exec(block)) !== null) {
+    const raw = unwrapCdata(match[1] ?? '');
+    const cleaned = stripHtmlToText(raw).trim();
+    if (cleaned) categories.add(cleaned);
+  }
+
+  return [...categories];
 }
 
 function extractAtomLink(entryBlock: string): string {
@@ -163,6 +191,7 @@ export function parseFeedXml(xml: string, feedUrl?: string): ParsedFeedItem[] {
         publishedAt: parseIsoDate(rawDate),
         rawHtml: decodedHtml,
         cleanText,
+        categories: extractCategories(block),
       });
     }
     return items;
@@ -194,6 +223,7 @@ export function parseFeedXml(xml: string, feedUrl?: string): ParsedFeedItem[] {
       publishedAt: parseIsoDate(rawDate),
       rawHtml: decodedHtml,
       cleanText,
+      categories: extractCategories(block),
     });
   }
 

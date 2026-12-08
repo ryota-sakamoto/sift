@@ -7,8 +7,7 @@
   "scripts": {
     "dev": "concurrently -k -n worker,web -c cyan,green \"npm:dev:worker\" \"npm:dev:web\"",
     "dev:web": "vite",
-    "dev:worker": "mkdir -p dist/web && wrangler dev --local",
-    "dev:worker:remote": "mkdir -p dist/web && wrangler dev",
+    "dev:worker": "mkdir -p dist/web && wrangler dev",
     "build": "npm run build:web && npm run typecheck",
     "build:web": "vite build",
     "typecheck": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.web.json --noEmit",
