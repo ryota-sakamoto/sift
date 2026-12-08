@@ -109,10 +109,7 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
         : '';
 
     if (!isArticleStatus(status)) {
-      return c.json(
-        { error: 'Invalid status; expected one of unread | done | bookmarked | muted' },
-        400,
-      );
+      return c.json({ error: 'Invalid status; expected one of unread | done | bookmarked' }, 400);
     }
 
     const store = new SiftKvStore(c.env.SIFT_KV);

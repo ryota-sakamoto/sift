@@ -50,9 +50,6 @@ describe('ArticleCard', () => {
 
     await user.click(screen.getByRole('button', { name: /Done/i }));
     expect(onStatusChange).toHaveBeenCalledWith('art-123', 'done');
-
-    await user.click(screen.getByRole('button', { name: /Mute/i }));
-    expect(onStatusChange).toHaveBeenCalledWith('art-123', 'muted');
   });
 
   it('renders dismissed state with Undo action restoring unread status', async () => {

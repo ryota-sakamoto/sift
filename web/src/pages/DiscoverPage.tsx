@@ -286,7 +286,6 @@ export function DiscoverPage() {
                       <Flex gap="2" mt="2">
                         <Skeleton width="100%" height="28px" />
                         <Skeleton width="100%" height="28px" />
-                        <Skeleton width="64px" height="28px" />
                       </Flex>
                     </Flex>
                   </Card>

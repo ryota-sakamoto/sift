@@ -1,7 +1,7 @@
 import { Badge, Box, Button, Card, Flex, Heading, Link, Separator, Text } from '@radix-ui/themes';
 import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
 import type { Article } from '@shared/types';
-import { ArrowUpRight, Bookmark, Check, Clock, EyeOff, RotateCcw } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, Clock, RotateCcw } from 'lucide-react';
 
 interface ArticleCardProps {
   article: Article;
@@ -15,7 +15,6 @@ interface ArticleCardProps {
 const DISMISSED_COPY: Record<Exclude<ArticleStatus, 'unread'>, string> = {
   bookmarked: 'Saved to Bookmarks',
   done: 'Marked as done',
-  muted: 'Muted from future rolls',
 };
 
 function formatYearMonth(isoDate: string): string {
@@ -171,18 +170,6 @@ export function ArticleCard({
                 >
                   <Check size={13} strokeWidth={2} />
                   Done
-                </Button>
-                <Button
-                  type="button"
-                  size="1"
-                  variant="outline"
-                  color="gray"
-                  disabled={isUpdating}
-                  onClick={() => onStatusChange(article.id, 'muted')}
-                  title="Mute this article permanently"
-                >
-                  <EyeOff size={13} strokeWidth={2} />
-                  Mute
                 </Button>
               </>
             ) : (

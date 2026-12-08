@@ -26,7 +26,7 @@ export const TAXONOMY_LABELS: Record<TaxonomyTag, string> = {
   'ai-systems': 'AI Systems',
 };
 
-export const ARTICLE_STATUSES = ['unread', 'done', 'bookmarked', 'muted'] as const;
+export const ARTICLE_STATUSES = ['unread', 'done', 'bookmarked'] as const;
 
 export type ArticleStatus = (typeof ARTICLE_STATUSES)[number];
 

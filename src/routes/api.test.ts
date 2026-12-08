@@ -89,9 +89,9 @@ describe('Sift API & KV Pool behavior', () => {
         tags: ['linux'],
       }),
       makeArticle({
-        id: 'muted1',
+        id: 'bookmarked1',
         sourceName: 'Source E',
-        status: 'muted', // ineligible
+        status: 'bookmarked', // ineligible for unread pool
         tags: ['linux'],
       }),
     ];
