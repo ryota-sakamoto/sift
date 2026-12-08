@@ -14,13 +14,10 @@ describe('web api client', () => {
       }),
     );
 
-    await fetchRandomArticles({ count: 4, tag: 'linux', length: 'medium', era: 'classic' }, [
-      'id-1',
-      'id-2',
-    ]);
+    await fetchRandomArticles({ tag: 'linux', length: 'medium', era: 'classic' }, ['id-1', 'id-2']);
 
     expect(fetchSpy).toHaveBeenCalledWith(
-      '/api/random?count=4&tag=linux&length=medium&era=classic&exclude=id-1%2Cid-2',
+      '/api/random?count=3&tag=linux&length=medium&era=classic&exclude=id-1%2Cid-2',
       expect.objectContaining({ signal: undefined }),
     );
   });

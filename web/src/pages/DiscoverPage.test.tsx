@@ -36,40 +36,31 @@ function LocationSearchProbe() {
 describe('DiscoverPage query string helpers', () => {
   it('parses valid query params and safely ignores invalid values', () => {
     expect(
-      parseFiltersFromSearchParams(
-        new URLSearchParams('topic=linux&length=deep&era=classic&cards=5'),
-      ),
+      parseFiltersFromSearchParams(new URLSearchParams('topic=linux&length=deep&era=classic')),
     ).toEqual({
       tag: 'linux',
       length: 'deep',
       era: 'classic',
-      count: 5,
     });
 
     expect(
-      parseFiltersFromSearchParams(
-        new URLSearchParams('topic=invalid&length=huge&era=ancient&cards=99'),
-      ),
+      parseFiltersFromSearchParams(new URLSearchParams('topic=invalid&length=huge&era=ancient')),
     ).toEqual({
       tag: null,
       length: 'any',
       era: 'any',
-      count: 3,
     });
   });
 
   it('omits defaults when serializing filters to query string', () => {
-    expect(
-      filtersToSearchParams({ tag: null, length: 'any', era: 'any', count: 3 }).toString(),
-    ).toBe('');
+    expect(filtersToSearchParams({ tag: null, length: 'any', era: 'any' }).toString()).toBe('');
     expect(
       filtersToSearchParams({
         tag: 'database',
         length: 'quick',
         era: 'recent',
-        count: 4,
       }).toString(),
-    ).toBe('topic=database&length=quick&era=recent&cards=4');
+    ).toBe('topic=database&length=quick&era=recent');
   });
 });
 
@@ -128,12 +119,12 @@ describe('DiscoverPage', () => {
       .mockResolvedValue(jsonResponse({ articles: MOCK_ARTICLES, exhausted: false }));
 
     renderWithProviders(<DiscoverPage />, {
-      initialEntries: ['/?topic=networking&length=medium&era=classic&cards=4'],
+      initialEntries: ['/?topic=networking&length=medium&era=classic'],
     });
 
     expect(await screen.findByText('Raft Consensus Explained')).toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalledWith(
-      '/api/random?count=4&tag=networking&length=medium&era=classic',
+      '/api/random?count=3&tag=networking&length=medium&era=classic',
       expect.anything(),
     );
   });

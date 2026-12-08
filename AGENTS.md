@@ -55,7 +55,7 @@ Always run `npm run fmt && npm run check` before finishing changes.
 ### Frontend UX Rules (`web/`)
 
 - Keep the UI distraction-free: **no pagination, no infinite scroll, no unread count badges**.
-- Main grid displays 3–5 cards at a time; changing any filter (`Topic`, `Length`, `Era`, `Cards`) triggers an immediate reroll.
+- Main grid displays 3 cards at a time; changing any filter (`Topic`, `Length`, `Era`) triggers an immediate reroll and updates the URL query string.
 - Keyboard shortcut `r` triggers Reroll in Discover view (ignored when typing in inputs or with modifier keys).
 - Prefer avoiding duplicate `sourceName` in a single random batch when possible.
 

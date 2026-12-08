@@ -22,8 +22,9 @@ import { ArticleCard } from '../components/ArticleCard';
 import { FilterBar } from '../components/FilterBar';
 import { TopBar } from '../components/TopBar';
 
+const DISCOVER_CARD_COUNT = 3;
+
 const DEFAULT_FILTERS: RandomQueryFilters = {
-  count: 3,
   tag: null,
   length: 'any',
   era: 'any',
@@ -35,7 +36,6 @@ const EMPTY_DISMISSED: Record<string, Exclude<ArticleStatus, 'unread'>> = {};
 
 const VALID_LENGTHS: ReadonlySet<LengthFilter> = new Set(['any', 'quick', 'medium', 'deep']);
 const VALID_ERAS: ReadonlySet<EraFilter> = new Set(['any', 'recent', 'classic']);
-const VALID_COUNTS: ReadonlySet<number> = new Set([3, 4, 5]);
 
 export function parseFiltersFromSearchParams(params: URLSearchParams): RandomQueryFilters {
   const rawTopic = (params.get('topic') ?? params.get('tag') ?? '').trim().toLowerCase();
@@ -47,10 +47,7 @@ export function parseFiltersFromSearchParams(params: URLSearchParams): RandomQue
   const rawEra = (params.get('era') ?? '').trim().toLowerCase() as EraFilter;
   const era: EraFilter = VALID_ERAS.has(rawEra) ? rawEra : DEFAULT_FILTERS.era;
 
-  const rawCards = Number.parseInt(params.get('cards') ?? '', 10);
-  const count = VALID_COUNTS.has(rawCards) ? rawCards : DEFAULT_FILTERS.count;
-
-  return { count, tag, length, era };
+  return { tag, length, era };
 }
 
 export function filtersToSearchParams(filters: RandomQueryFilters): URLSearchParams {
@@ -58,7 +55,6 @@ export function filtersToSearchParams(filters: RandomQueryFilters): URLSearchPar
   if (filters.tag) params.set('topic', filters.tag);
   if (filters.length !== 'any') params.set('length', filters.length);
   if (filters.era !== 'any') params.set('era', filters.era);
-  if (filters.count !== DEFAULT_FILTERS.count) params.set('cards', String(filters.count));
   return params;
 }
 
@@ -107,7 +103,7 @@ export function DiscoverPage() {
     isLoading,
   } = useSWR(
     ['random', filterKey, activeExclude, activeRoll] as const,
-    () => fetchRandomArticles(filters, activeExclude),
+    () => fetchRandomArticles(filters, activeExclude, DISCOVER_CARD_COUNT),
     {
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
@@ -157,8 +153,9 @@ export function DiscoverPage() {
 
     try {
       const result = await fetchRandomArticles(
-        { ...filters, count: 1 },
+        filters,
         articles.map((a) => a.id),
+        1,
       );
       const picked = result.articles[0];
       if (!picked) {
@@ -329,7 +326,7 @@ export function DiscoverPage() {
 
             {isLoading ? (
               <Grid columns={{ initial: '1', sm: '2', md: '3' }} gap="4">
-                {Array.from({ length: filters.count }).map((_, idx) => (
+                {Array.from({ length: DISCOVER_CARD_COUNT }).map((_, idx) => (
                   <Card key={idx} size="2">
                     <Flex direction="column" gap="3">
                       <Flex justify="between">

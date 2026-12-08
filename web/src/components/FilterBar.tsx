@@ -26,8 +26,6 @@ const ERA_OPTIONS: Array<{ value: EraFilter; label: string }> = [
   { value: 'classic', label: 'Classic' },
 ];
 
-const COUNT_OPTIONS = [3, 4, 5] as const;
-
 export function FilterBar({
   filters,
   onChange,
@@ -88,7 +86,7 @@ export function FilterBar({
 
         <Separator size="4" />
 
-        {/* Length, Era, Card Count, and Roll Actions */}
+        {/* Length, Era, and Roll Actions */}
         <Flex align="center" justify="between" gap="4" wrap="wrap">
           <Flex align="center" gap="4" wrap="wrap">
             <Flex align="center" gap="2">
@@ -130,28 +128,6 @@ export function FilterBar({
                 {ERA_OPTIONS.map((opt) => (
                   <SegmentedControl.Item key={opt.value} value={opt.value}>
                     {opt.label}
-                  </SegmentedControl.Item>
-                ))}
-              </SegmentedControl.Root>
-            </Flex>
-
-            <Flex align="center" gap="2">
-              <Text
-                size="1"
-                weight="medium"
-                color="gray"
-                style={{ textTransform: 'uppercase', letterSpacing: '0.06em' }}
-              >
-                Cards
-              </Text>
-              <SegmentedControl.Root
-                size="1"
-                value={String(filters.count)}
-                onValueChange={(value) => onChange({ ...filters, count: Number(value) })}
-              >
-                {COUNT_OPTIONS.map((n) => (
-                  <SegmentedControl.Item key={n} value={String(n)}>
-                    {n}
                   </SegmentedControl.Item>
                 ))}
               </SegmentedControl.Root>

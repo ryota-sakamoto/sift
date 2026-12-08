@@ -6,7 +6,6 @@ import { renderWithProviders } from '../test-utils';
 import { FilterBar } from './FilterBar';
 
 const BASE_FILTERS: RandomQueryFilters = {
-  count: 3,
   tag: null,
   length: 'any',
   era: 'any',

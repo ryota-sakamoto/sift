@@ -23,7 +23,6 @@ export type LengthFilter = 'any' | 'quick' | 'medium' | 'deep';
 export type EraFilter = 'any' | 'recent' | 'classic';
 
 export interface RandomQueryFilters {
-  count: number;
   tag: TaxonomyTag | null;
   length: LengthFilter;
   era: EraFilter;

@@ -42,10 +42,11 @@ async function handleJsonResponse<T>(res: Response): Promise<T> {
 export async function fetchRandomArticles(
   filters: RandomQueryFilters,
   excludeIds: string[] = [],
+  count = 3,
   signal?: AbortSignal,
 ): Promise<RandomArticlesResponse> {
   const params = new URLSearchParams();
-  params.set('count', String(filters.count));
+  params.set('count', String(count));
   if (filters.tag) params.set('tag', filters.tag);
   if (filters.length !== 'any') params.set('length', filters.length);
   if (filters.era !== 'any') params.set('era', filters.era);
