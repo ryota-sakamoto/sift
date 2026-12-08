@@ -20,7 +20,7 @@ const SAMPLE_ARTICLE: Article = {
 };
 
 describe('ArticleCard', () => {
-  it('renders article metadata, external link, tags, and discover action buttons', async () => {
+  it('renders article metadata, external link, tags, and Done action button', async () => {
     const user = userEvent.setup();
     const onStatusChange = vi.fn<(id: string, status: ArticleStatus) => void>();
     const onTagClick = vi.fn<(tag: TaxonomyTag) => void>();
@@ -45,9 +45,6 @@ describe('ArticleCard', () => {
     await user.click(screen.getByRole('button', { name: '#linux' }));
     expect(onTagClick).toHaveBeenCalledWith('linux');
 
-    await user.click(screen.getByRole('button', { name: /Bookmark/i }));
-    expect(onStatusChange).toHaveBeenCalledWith('art-123', 'bookmarked');
-
     await user.click(screen.getByRole('button', { name: /Done/i }));
     expect(onStatusChange).toHaveBeenCalledWith('art-123', 'done');
   });
@@ -57,27 +54,11 @@ describe('ArticleCard', () => {
     const onStatusChange = vi.fn<(id: string, status: ArticleStatus) => void>();
 
     renderWithProviders(
-      <ArticleCard article={SAMPLE_ARTICLE} dismissedAs="done" onStatusChange={onStatusChange} />,
+      <ArticleCard article={SAMPLE_ARTICLE} dismissed onStatusChange={onStatusChange} />,
     );
 
     expect(screen.getByText('Marked as done')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Undo/i }));
-    expect(onStatusChange).toHaveBeenCalledWith('art-123', 'unread');
-  });
-
-  it('renders bookmark mode actions', async () => {
-    const user = userEvent.setup();
-    const onStatusChange = vi.fn<(id: string, status: ArticleStatus) => void>();
-
-    renderWithProviders(
-      <ArticleCard
-        article={{ ...SAMPLE_ARTICLE, status: 'bookmarked' }}
-        mode="bookmark"
-        onStatusChange={onStatusChange}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: /Return to Pool/i }));
     expect(onStatusChange).toHaveBeenCalledWith('art-123', 'unread');
   });
 });

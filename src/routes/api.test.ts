@@ -88,12 +88,6 @@ describe('Sift API & KV Pool behavior', () => {
         status: 'done', // ineligible
         tags: ['linux'],
       }),
-      makeArticle({
-        id: 'bookmarked1',
-        sourceName: 'Source E',
-        status: 'bookmarked', // ineligible for unread pool
-        tags: ['linux'],
-      }),
     ];
 
     for (const art of seed) {
@@ -147,7 +141,7 @@ describe('Sift API & KV Pool behavior', () => {
     expect(bodyExclude.articles).toHaveLength(0);
   });
 
-  it('updates status, removes from pools when non-unread, and lists bookmarks', async () => {
+  it('updates status between done and unread and keeps pools in sync', async () => {
     const mockKv = new MemoryKVNamespace();
     const store = new SiftKvStore(mockKv.asKVNamespace());
     const a1 = makeArticle({ id: 'art-1', tags: ['database', 'performance'] });
@@ -157,27 +151,21 @@ describe('Sift API & KV Pool behavior', () => {
     const app = createApp();
     const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
 
-    // Bookmark the article
-    const bmRes = await app.request(
+    // Mark done -> removed from pools
+    const doneRes = await app.request(
       '/api/articles/art-1/status',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'bookmarked' }),
+        body: JSON.stringify({ status: 'done' }),
       },
       env,
     );
-    expect(bmRes.status).toBe(200);
+    expect(doneRes.status).toBe(200);
     expect(await store.getPool(KV_KEYS.poolDefault)).toEqual([]);
     expect(await store.getPool(KV_KEYS.poolTag('database'))).toEqual([]);
 
-    // Fetch bookmarks
-    const listRes = await app.request('/api/bookmarks', {}, env);
-    expect(listRes.status).toBe(200);
-    const listBody = (await listRes.json()) as { articles: Article[] };
-    expect(listBody.articles.map((a) => a.id)).toEqual(['art-1']);
-
-    // Return to unread -> restored to pools, removed from bookmarks
+    // Return to unread -> restored to pools
     const undoRes = await app.request(
       '/api/articles/art-1/status',
       {
@@ -190,11 +178,6 @@ describe('Sift API & KV Pool behavior', () => {
     expect(undoRes.status).toBe(200);
     expect(await store.getPool(KV_KEYS.poolDefault)).toEqual(['art-1']);
     expect(await store.getPool(KV_KEYS.poolTag('database'))).toEqual(['art-1']);
-
-    const listAfterUndo = (await (await app.request('/api/bookmarks', {}, env)).json()) as {
-      articles: Article[];
-    };
-    expect(listAfterUndo.articles).toHaveLength(0);
   });
 
   it('runs admin ingest and backfill deterministically without any LLM', async () => {

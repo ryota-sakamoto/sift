@@ -93,11 +93,6 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
         return c.json({ article: updated }, 200);
       },
     )
-    .get('/bookmarks', async (c) => {
-      const store = new SiftKvStore(c.env.SIFT_KV);
-      const articles = await store.getBookmarkedArticles();
-      return c.json({ articles }, 200);
-    })
     .post('/admin/ingest', zValidator('json', ingestBodySchema, formatZodError), async (c) => {
       const { maxNewPerRun } = c.req.valid('json');
       const summary = await runIngestion(c.env, {

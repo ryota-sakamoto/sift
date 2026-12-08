@@ -64,12 +64,6 @@ export async function updateArticleStatus(id: string, status: ArticleStatus) {
   return res.json();
 }
 
-export async function fetchBookmarks(signal?: AbortSignal) {
-  const res = await apiClient.bookmarks.$get(undefined, { init: { signal } });
-  if (!res.ok) throw await parseError(res);
-  return res.json();
-}
-
 export async function fetchSources(signal?: AbortSignal) {
   const res = await apiClient.admin.sources.$get(undefined, { init: { signal } });
   if (!res.ok) throw await parseError(res);

@@ -1,5 +1,5 @@
 import { Box, Button, Container, Flex, IconButton, Text } from '@radix-ui/themes';
-import { Bookmark, Dices, Monitor, Moon, Settings2, Sun } from 'lucide-react';
+import { Dices, Monitor, Moon, Settings2, Sun } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import { useThemePreference, type ThemePreference } from '../theme';
 
@@ -12,7 +12,6 @@ const THEME_LABELS: Record<ThemePreference, string> = {
 export function TopBar() {
   const { pathname } = useLocation();
   const { preference, cyclePreference } = useThemePreference();
-  const isBookmarks = pathname === '/bookmarks';
   const isAdmin = pathname === '/admin';
 
   const themeLabel = `Theme: ${THEME_LABELS[preference]} (click to switch)`;
@@ -40,22 +39,6 @@ export function TopBar() {
 
             <Flex asChild align="center" gap="2">
               <nav aria-label="Primary">
-                <Button
-                  asChild
-                  size="2"
-                  variant={isBookmarks ? 'solid' : 'outline'}
-                  highContrast={isBookmarks}
-                >
-                  <Link to="/bookmarks">
-                    <Bookmark
-                      size={15}
-                      strokeWidth={2}
-                      fill={isBookmarks ? 'currentColor' : 'none'}
-                    />
-                    Bookmarks
-                  </Link>
-                </Button>
-
                 <Button
                   asChild
                   size="2"

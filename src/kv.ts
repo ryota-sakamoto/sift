@@ -6,7 +6,6 @@ export const KV_KEYS = {
   article: (id: string) => `article:${id}`,
   poolDefault: 'pool:default',
   poolTag: (tag: TaxonomyTag) => `pool:tag:${tag}`,
-  poolBookmarked: 'pool:bookmarked',
   sourcesConfig: 'sources:config',
 } as const;
 
@@ -136,7 +135,7 @@ export class SiftKvStore {
   }
 
   /**
-   * Syncs a single article's presence across `pool:default`, `pool:tag:{tag}`, and `pool:bookmarked`.
+   * Syncs a single article's presence across `pool:default` and `pool:tag:{tag}`.
    */
   async syncArticlePools(article: Article, previousTags: TaxonomyTag[] = []): Promise<void> {
     const eligible = isArticleEligibleForPool(article);
@@ -180,27 +179,11 @@ export class SiftKvStore {
       );
     }
 
-    // Update pool:bookmarked
-    poolUpdates.push(
-      (async () => {
-        const pool = await this.getPool(KV_KEYS.poolBookmarked);
-        const has = pool.includes(article.id);
-        if (article.status === 'bookmarked' && !has) {
-          await this.putPool(KV_KEYS.poolBookmarked, [article.id, ...pool]);
-        } else if (article.status !== 'bookmarked' && has) {
-          await this.putPool(
-            KV_KEYS.poolBookmarked,
-            pool.filter((id) => id !== article.id),
-          );
-        }
-      })(),
-    );
-
     await Promise.all(poolUpdates);
   }
 
   /**
-   * Rebuilds `pool:default`, every `pool:tag:{tag}`, and `pool:bookmarked` from scratch.
+   * Rebuilds `pool:default` and every `pool:tag:{tag}` from scratch.
    * Useful after batch ingestion or backfill to keep pools cleanly deduplicated and consistent.
    */
   async rebuildAllPools(articles?: Article[]): Promise<void> {
@@ -223,12 +206,8 @@ export class SiftKvStore {
     for (const tag of FIXED_TAXONOMY) {
       tagPools.set(tag, []);
     }
-    const bookmarkedPool: string[] = [];
 
     for (const article of allArticles) {
-      if (article.status === 'bookmarked') {
-        bookmarkedPool.push(article.id);
-      }
       if (isArticleEligibleForPool(article)) {
         defaultPool.push(article.id);
         for (const tag of article.tags) {
@@ -238,10 +217,7 @@ export class SiftKvStore {
       }
     }
 
-    const writes: Promise<void>[] = [
-      this.putPool(KV_KEYS.poolDefault, defaultPool),
-      this.putPool(KV_KEYS.poolBookmarked, bookmarkedPool),
-    ];
+    const writes: Promise<void>[] = [this.putPool(KV_KEYS.poolDefault, defaultPool)];
 
     for (const [tag, ids] of tagPools.entries()) {
       writes.push(this.putPool(KV_KEYS.poolTag(tag), ids));
@@ -265,19 +241,6 @@ export class SiftKvStore {
     await this.putArticle(updated);
     await this.syncArticlePools(updated, article.tags);
     return updated;
-  }
-
-  /**
-   * Returns all articles currently marked as `bookmarked`.
-   */
-  async getBookmarkedArticles(): Promise<Article[]> {
-    const ids = await this.getPool(KV_KEYS.poolBookmarked);
-    if (ids.length === 0) return [];
-
-    const fetched = await Promise.all(ids.map((id) => this.getArticle(id)));
-    return fetched
-      .filter((a): a is Article => a !== null && a.status === 'bookmarked')
-      .toSorted((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
   }
 
   /**

@@ -42,9 +42,8 @@ Always run `npm run fmt && npm run check` before finishing changes.
 - `article:{id}` — Full `Article` JSON (`id` is a 16-char SHA-256 hex hash of the canonicalized URL). Always preserve `rawExcerpt` (~2,000 chars) for future re-tagging/backfills.
 - `pool:default` — Eligible article IDs (`status === "unread"`).
 - `pool:tag:{tag}` — Eligible article IDs per tag in `FIXED_TAXONOMY`.
-- `pool:bookmarked` — Article IDs with `status === "bookmarked"`.
 - `sources:config` — JSON array of `{ name, url, tags? }` RSS/Atom feeds.
-- Any mutation to an article's `status` or `tags` must keep `pool:default`, `pool:tag:{tag}`, and `pool:bookmarked` in sync (via `SiftKvStore.syncArticlePools` or `rebuildAllPools`).
+- Any mutation to an article's `status` or `tags` must keep `pool:default` and `pool:tag:{tag}` in sync (via `SiftKvStore.syncArticlePools` or `rebuildAllPools`).
 
 ### Tagging & Taxonomy
 

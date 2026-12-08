@@ -1,21 +1,15 @@
 import { Badge, Box, Button, Card, Flex, Heading, Link, Separator, Text } from '@radix-ui/themes';
 import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
 import type { Article } from '@shared/types';
-import { ArrowUpRight, Bookmark, Check, Clock, RotateCcw } from 'lucide-react';
+import { ArrowUpRight, Check, Clock, RotateCcw } from 'lucide-react';
 
 interface ArticleCardProps {
   article: Article;
-  dismissedAs?: Exclude<ArticleStatus, 'unread'>;
+  dismissed?: boolean;
   isUpdating?: boolean;
   onStatusChange: (id: string, status: ArticleStatus) => void;
   onTagClick?: (tag: TaxonomyTag) => void;
-  mode?: 'discover' | 'bookmark';
 }
-
-const DISMISSED_COPY: Record<Exclude<ArticleStatus, 'unread'>, string> = {
-  bookmarked: 'Saved to Bookmarks',
-  done: 'Marked as done',
-};
 
 function formatYearMonth(isoDate: string): string {
   const date = new Date(isoDate);
@@ -27,18 +21,17 @@ function formatYearMonth(isoDate: string): string {
 
 export function ArticleCard({
   article,
-  dismissedAs,
+  dismissed = false,
   isUpdating = false,
   onStatusChange,
   onTagClick,
-  mode = 'discover',
 }: ArticleCardProps) {
-  if (mode === 'discover' && dismissedAs) {
+  if (dismissed) {
     return (
       <Card size="2" variant="ghost" className="sift-card-dismissed">
         <Flex direction="column" align="center" gap="3" p="4" style={{ textAlign: 'center' }}>
           <Text size="2" weight="medium" color="gray">
-            {DISMISSED_COPY[dismissedAs]}
+            Marked as done
           </Text>
           <Text size="1" color="gray" truncate style={{ maxWidth: '100%' }}>
             {article.title}
@@ -143,64 +136,19 @@ export function ArticleCard({
 
           <Separator size="4" />
 
-          {/* Action Buttons */}
-          <Flex align="center" gap="2">
-            {mode === 'discover' ? (
-              <>
-                <Button
-                  type="button"
-                  size="1"
-                  variant="outline"
-                  color="amber"
-                  disabled={isUpdating}
-                  onClick={() => onStatusChange(article.id, 'bookmarked')}
-                  style={{ flex: 1 }}
-                >
-                  <Bookmark size={13} strokeWidth={2} />
-                  Bookmark
-                </Button>
-                <Button
-                  type="button"
-                  size="1"
-                  variant="outline"
-                  color="green"
-                  disabled={isUpdating}
-                  onClick={() => onStatusChange(article.id, 'done')}
-                  style={{ flex: 1 }}
-                >
-                  <Check size={13} strokeWidth={2} />
-                  Done
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  size="1"
-                  variant="outline"
-                  color="green"
-                  disabled={isUpdating}
-                  onClick={() => onStatusChange(article.id, 'done')}
-                  style={{ flex: 1 }}
-                >
-                  <Check size={13} strokeWidth={2} />
-                  Mark Done
-                </Button>
-                <Button
-                  type="button"
-                  size="1"
-                  variant="outline"
-                  color="gray"
-                  disabled={isUpdating}
-                  onClick={() => onStatusChange(article.id, 'unread')}
-                  style={{ flex: 1 }}
-                >
-                  <RotateCcw size={13} strokeWidth={2} />
-                  Return to Pool
-                </Button>
-              </>
-            )}
-          </Flex>
+          {/* Action Button */}
+          <Button
+            type="button"
+            size="1"
+            variant="outline"
+            color="green"
+            disabled={isUpdating}
+            onClick={() => onStatusChange(article.id, 'done')}
+            style={{ width: '100%' }}
+          >
+            <Check size={13} strokeWidth={2} />
+            Done
+          </Button>
         </Flex>
       </Flex>
     </Card>

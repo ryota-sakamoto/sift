@@ -32,7 +32,7 @@ const DEFAULT_FILTERS: RandomQueryFilters = {
 
 const EMPTY_ARTICLES: Article[] = [];
 const EMPTY_EXCLUDE: string[] = [];
-const EMPTY_DISMISSED: Record<string, Exclude<ArticleStatus, 'unread'>> = {};
+const EMPTY_DISMISSED: Record<string, boolean> = {};
 
 const VALID_LENGTHS: ReadonlySet<LengthFilter> = new Set(['any', 'quick', 'medium', 'deep']);
 const VALID_ERAS: ReadonlySet<EraFilter> = new Set(['any', 'recent', 'classic']);
@@ -67,7 +67,7 @@ interface RollState {
 interface DismissedState {
   filterKey: string;
   roll: number;
-  items: Record<string, Exclude<ArticleStatus, 'unread'>>;
+  items: Record<string, boolean>;
 }
 
 export function DiscoverPage() {
@@ -191,7 +191,7 @@ export function DiscoverPage() {
           if (status === 'unread') {
             delete nextItems[id];
           } else {
-            nextItems[id] = status;
+            nextItems[id] = true;
           }
           return { filterKey, roll: activeRoll, items: nextItems };
         });
@@ -337,10 +337,7 @@ export function DiscoverPage() {
                       <Skeleton width="68%" height="22px" />
                       <Skeleton width="100%" height="15px" />
                       <Skeleton width="82%" height="15px" />
-                      <Flex gap="2" mt="2">
-                        <Skeleton width="100%" height="28px" />
-                        <Skeleton width="100%" height="28px" />
-                      </Flex>
+                      <Skeleton width="100%" height="28px" mt="2" />
                     </Flex>
                   </Card>
                 ))}
@@ -403,7 +400,7 @@ export function DiscoverPage() {
                     <ArticleCard
                       key={article.id}
                       article={article}
-                      dismissedAs={dismissedMap[article.id]}
+                      dismissed={Boolean(dismissedMap[article.id])}
                       isUpdating={updatingIds.has(article.id)}
                       onStatusChange={handleStatusChange}
                       onTagClick={handleTagBadgeClick}

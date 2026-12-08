@@ -37,10 +37,6 @@ export interface UpdateStatusResponse {
   article: Article;
 }
 
-export interface BookmarksResponse {
-  articles: Article[];
-}
-
 export interface IngestSummary {
   sourcesProcessed: number;
   itemsDiscovered: number;

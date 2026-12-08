@@ -22,7 +22,6 @@ Open `http://localhost:5173` (or your LAN/Tailscale hostname on port `5173`):
 
 - `/admin` — Add your RSS/Atom feeds (validated live) and click **Run Ingest**
 - `/` — Discover (press `r` to reroll)
-- `/bookmarks` — Saved bookmarks
 
 Or add a feed and trigger ingestion via `curl`:
 
