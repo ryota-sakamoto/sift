@@ -308,7 +308,7 @@ export function DiscoverPage() {
                   <Text size="2" color="gray" style={{ maxWidth: 440 }}>
                     {hasActiveFilters
                       ? 'Try relaxing a filter, or reroll after new feeds are ingested.'
-                      : 'Your pool is empty or all eligible articles are currently on 7-day cooldown. Manage feeds and run ingestion from Admin.'}
+                      : 'Your unread pool is empty. Add feeds and run ingestion from Admin.'}
                   </Text>
                   <Flex align="center" justify="center" gap="2" wrap="wrap" mt="2">
                     {hasActiveFilters ? (

@@ -44,7 +44,6 @@ Always run `npm run fmt && npm run check` before finishing changes.
 - `pool:tag:{tag}` — Eligible article IDs per tag in `FIXED_TAXONOMY`.
 - `pool:bookmarked` — Article IDs with `status === "bookmarked"`.
 - `sources:config` — JSON array of `{ name, url, tags? }` RSS/Atom feeds.
-- `cooldown:{articleId}` — Written on random draw with `expirationTtl` (default 7 days / `604800`s).
 - Any mutation to an article's `status` or `tags` must keep `pool:default`, `pool:tag:{tag}`, and `pool:bookmarked` in sync (via `SiftKvStore.syncArticlePools` or `rebuildAllPools`).
 
 ### Tagging & Taxonomy

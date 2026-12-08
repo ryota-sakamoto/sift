@@ -1,6 +1,5 @@
 import { FIXED_TAXONOMY, type ArticleStatus, type TaxonomyTag } from '../shared/taxonomy';
 import type { Article, EraFilter, FeedSource, LengthFilter } from '../shared/types';
-import { DEFAULT_COOLDOWN_TTL_SECONDS } from './types';
 
 export const KV_KEYS = {
   article: (id: string) => `article:${id}`,
@@ -8,7 +7,6 @@ export const KV_KEYS = {
   poolTag: (tag: TaxonomyTag) => `pool:tag:${tag}`,
   poolBookmarked: 'pool:bookmarked',
   sourcesConfig: 'sources:config',
-  cooldown: (id: string) => `cooldown:${id}`,
 } as const;
 
 export function isArticleEligibleForPool(article: Article): boolean {
@@ -52,7 +50,6 @@ export interface RandomDrawOptions {
   length?: LengthFilter;
   era?: EraFilter;
   excludeIds?: Set<string>;
-  cooldownTtlSeconds?: number;
   nowMs?: number;
   rng?: () => number;
 }
@@ -115,19 +112,6 @@ export class SiftKvStore {
     }
 
     return { totalArticles, articleCountBySource };
-  }
-
-  async isOnCooldown(id: string): Promise<boolean> {
-    const val = await this.kv.get(KV_KEYS.cooldown(id));
-    return val !== null;
-  }
-
-  async setCooldown(id: string, ttlSeconds = DEFAULT_COOLDOWN_TTL_SECONDS): Promise<void> {
-    // Cloudflare KV requires expirationTtl >= 60
-    const safeTtl = Math.max(60, Math.round(ttlSeconds));
-    await this.kv.put(KV_KEYS.cooldown(id), String(Date.now()), {
-      expirationTtl: safeTtl,
-    });
   }
 
   /**
@@ -296,9 +280,8 @@ export class SiftKvStore {
   }
 
   /**
-   * Randomly draws up to `count` eligible articles from the target pool, respecting
-   * `excludeIds`, active cooldowns, `length` & `era` filters, and preferring distinct `sourceName`s.
-   * Sets a 7-day cooldown TTL on each returned article.
+   * Randomly draws up to `count` eligible unread articles from the target pool, respecting
+   * `excludeIds`, `length` & `era` filters, and preferring distinct `sourceName`s.
    */
   async drawRandomArticles(options: RandomDrawOptions): Promise<RandomDrawResult> {
     const count = Math.min(5, Math.max(1, Math.floor(options.count)));
@@ -306,7 +289,6 @@ export class SiftKvStore {
     const length = options.length ?? 'any';
     const era = options.era ?? 'any';
     const excludeIds = options.excludeIds ?? new Set<string>();
-    const cooldownTtl = options.cooldownTtlSeconds ?? DEFAULT_COOLDOWN_TTL_SECONDS;
     const nowMs = options.nowMs ?? Date.now();
     const rng = options.rng ?? Math.random;
 
@@ -326,13 +308,8 @@ export class SiftKvStore {
       const batchIds = candidates.slice(cursor, cursor + batchSize);
       cursor += batchSize;
 
-      // Filter out articles currently on cooldown in parallel
-      const cooldownFlags = await Promise.all(batchIds.map((id) => this.isOnCooldown(id)));
-      const availableIds = batchIds.filter((_, idx) => !cooldownFlags[idx]);
-      if (availableIds.length === 0) continue;
-
       // Load candidate articles in parallel
-      const loaded = await Promise.all(availableIds.map((id) => this.getArticle(id)));
+      const loaded = await Promise.all(batchIds.map((id) => this.getArticle(id)));
 
       for (const article of loaded) {
         if (!article) continue;
@@ -356,11 +333,6 @@ export class SiftKvStore {
     for (const fallback of sameSourceFallback) {
       if (selected.length >= count) break;
       selected.push(fallback);
-    }
-
-    // Apply cooldown TTLs to all returned articles
-    if (selected.length > 0) {
-      await Promise.all(selected.map((article) => this.setCooldown(article.id, cooldownTtl)));
     }
 
     return {

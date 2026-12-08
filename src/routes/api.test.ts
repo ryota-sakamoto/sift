@@ -48,7 +48,7 @@ const mockValidateFetch: typeof fetch = async (input) => {
 };
 
 describe('Sift API & KV Pool behavior', () => {
-  it('draws random articles with filters, cooldown TTLs, exclude list, and unique sources', async () => {
+  it('draws random articles with filters, exclude list, and unique sources without draining pool on reload', async () => {
     const fixedNow = Date.parse('2026-12-08T00:00:00.000Z');
     const mockKv = new MemoryKVNamespace(() => fixedNow);
     const store = new SiftKvStore(mockKv.asKVNamespace());
@@ -116,39 +116,32 @@ describe('Sift API & KV Pool behavior', () => {
     const sources1 = new Set(body1.articles.map((a) => a.sourceName));
     expect(sources1.size).toBe(3);
 
-    // Verify 7-day cooldown TTL was set for each returned article
-    for (const art of body1.articles) {
-      const entry = mockKv.store.get(KV_KEYS.cooldown(art.id));
-      expect(entry).toBeDefined();
-      expect(entry?.expirationTtl).toBe(604800);
-    }
+    // 2. Reloading (no exclude) does NOT lock out previously shown articles
+    const resReload = await app.request('/api/random?count=3', {}, env);
+    const bodyReload = (await resReload.json()) as RandomArticlesResponse;
+    expect(bodyReload.articles).toHaveLength(3);
+    expect(bodyReload.exhausted).toBe(false);
 
-    // 2. Subsequent draw skips cooled-down articles -> only 1 remaining article should return
-    const res2 = await app.request('/api/random?count=3', {}, env);
+    // 3. Passing exclude skips the currently displayed articles
+    const excludeParam = body1.articles.map((a) => a.id).join(',');
+    const res2 = await app.request(`/api/random?count=3&exclude=${excludeParam}`, {}, env);
     const body2 = (await res2.json()) as RandomArticlesResponse;
     expect(body2.articles).toHaveLength(1);
     expect(body2.exhausted).toBe(true);
     const returnedIds1 = new Set(body1.articles.map((a) => a.id));
     expect(returnedIds1.has(body2.articles[0]!.id)).toBe(false);
 
-    // Clear cooldowns to test tag, length, era, and exclude filters cleanly
-    for (const key of mockKv.store.keys()) {
-      if (key.startsWith('cooldown:')) mockKv.store.delete(key);
-    }
-
     // Tag + classic era filter
     const resClassic = await app.request('/api/random?tag=linux&era=classic&count=5', {}, env);
     const bodyClassic = (await resClassic.json()) as RandomArticlesResponse;
     expect(bodyClassic.articles.map((a) => a.id)).toEqual(['a3']);
 
-    // Clear cooldowns and test length=quick
-    mockKv.store.delete(KV_KEYS.cooldown('a3'));
+    // Length=quick filter
     const resQuick = await app.request('/api/random?length=quick&count=5', {}, env);
     const bodyQuick = (await resQuick.json()) as RandomArticlesResponse;
     expect(bodyQuick.articles.map((a) => a.id)).toEqual(['a1']);
 
     // Exclude filter
-    mockKv.store.delete(KV_KEYS.cooldown('a1'));
     const resExclude = await app.request('/api/random?length=quick&exclude=a1', {}, env);
     const bodyExclude = (await resExclude.json()) as RandomArticlesResponse;
     expect(bodyExclude.articles).toHaveLength(0);

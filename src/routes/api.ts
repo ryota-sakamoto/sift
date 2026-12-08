@@ -10,7 +10,7 @@ import type { EraFilter, FeedSource, LengthFilter } from '../../shared/types';
 import { runBackfill, runIngestion, type IngestDependencies } from '../ingest';
 import { SiftKvStore } from '../kv';
 import { canonicalizeUrl, validateFeedUrl } from '../rss';
-import { DEFAULT_COOLDOWN_TTL_SECONDS, type Env } from '../types';
+import type { Env } from '../types';
 
 const VALID_LENGTHS: ReadonlySet<LengthFilter> = new Set(['any', 'quick', 'medium', 'deep']);
 const VALID_ERAS: ReadonlySet<EraFilter> = new Set(['any', 'recent', 'classic']);
@@ -73,10 +73,6 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
         .filter(Boolean),
     );
 
-    const parsedTtl = Number.parseInt(c.env.COOLDOWN_TTL_SECONDS ?? '', 10);
-    const cooldownTtlSeconds =
-      Number.isFinite(parsedTtl) && parsedTtl >= 60 ? parsedTtl : DEFAULT_COOLDOWN_TTL_SECONDS;
-
     const store = new SiftKvStore(c.env.SIFT_KV);
     const result = await store.drawRandomArticles({
       count,
@@ -84,7 +80,6 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
       length: rawLength,
       era: rawEra,
       excludeIds,
-      cooldownTtlSeconds,
       nowMs: overrides.now?.(),
       rng: overrides.rng,
     });
