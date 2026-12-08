@@ -6,6 +6,10 @@ compatibility_date = "2025-02-14"
 # workers_dev = false
 # routes = [{ pattern = "sift.example.com", custom_domain = true }]
 
+[dev]
+ip = "0.0.0.0"
+port = 8787
+
 [assets]
 directory = "./dist/web"
 binding = "ASSETS"
