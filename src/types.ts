@@ -18,11 +18,6 @@ export const DEFAULT_FEED_SOURCES: FeedSource[] = [
   },
   { name: 'Julia Evans', url: 'https://jvns.ca/atom.xml', tags: ['linux', 'networking'] },
   { name: 'Dan Luu', url: 'https://danluu.com/atom.xml', tags: ['performance', 'architecture'] },
-  {
-    name: 'Rachel by the Bay',
-    url: 'https://rachelbythebay.com/w/atom.xml',
-    tags: ['linux', 'architecture'],
-  },
   { name: 'Tailscale Blog', url: 'https://tailscale.com/blog/index.xml', tags: ['networking'] },
   {
     name: 'Stripe Engineering',
@@ -30,13 +25,18 @@ export const DEFAULT_FEED_SOURCES: FeedSource[] = [
     tags: ['architecture', 'distributed-systems'],
   },
   {
-    name: 'Oxide Blog',
-    url: 'https://oxide.computer/blog/rss.xml',
-    tags: ['linux', 'architecture'],
+    name: 'Martin Kleppmann',
+    url: 'https://feeds.feedburner.com/martinkl?format=xml',
+    tags: ['distributed-systems', 'database'],
   },
   {
-    name: 'Martin Kleppmann',
-    url: 'https://martin.kleppmann.com/feed.xml',
-    tags: ['distributed-systems', 'database'],
+    name: 'Marc Brooker',
+    url: 'https://brooker.co.za/blog/rss.xml',
+    tags: ['distributed-systems', 'architecture'],
+  },
+  {
+    name: 'Brendan Gregg',
+    url: 'https://www.brendangregg.com/blog/rss.xml',
+    tags: ['linux', 'performance'],
   },
 ];
