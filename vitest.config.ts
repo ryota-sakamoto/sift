@@ -1,14 +1,32 @@
-import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
+import { defineConfig } from 'vitest/config';
+
+const sharedAlias = {
+  '@shared': resolve(__dirname, 'shared'),
+};
 
 export default defineConfig({
-  resolve: {
-    alias: {
-      '@shared': resolve(__dirname, 'shared'),
-    },
-  },
   test: {
-    environment: 'node',
-    include: ['src/**/*.test.ts', 'shared/**/*.test.ts', 'web/src/**/*.test.{ts,tsx}'],
+    projects: [
+      {
+        resolve: { alias: sharedAlias },
+        test: {
+          name: 'worker',
+          environment: 'node',
+          include: ['src/**/*.test.ts', 'shared/**/*.test.ts'],
+        },
+      },
+      {
+        plugins: [react()],
+        resolve: { alias: sharedAlias },
+        test: {
+          name: 'web',
+          environment: 'happy-dom',
+          setupFiles: ['./web/src/test-setup.ts'],
+          include: ['web/src/**/*.test.{ts,tsx}'],
+        },
+      },
+    ],
   },
 });
