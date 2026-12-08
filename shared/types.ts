@@ -75,3 +75,14 @@ export interface AddSourceResponse {
     sampleTitle?: string;
   };
 }
+
+export interface AdminSourcesStats {
+  totalFeeds: number;
+  totalArticles: number;
+  articleCountBySource: Record<string, number>;
+}
+
+export interface AdminSourcesResponse {
+  sources: FeedSource[];
+  stats: AdminSourcesStats;
+}

@@ -92,6 +92,31 @@ export class SiftKvStore {
     await this.kv.put(KV_KEYS.sourcesConfig, JSON.stringify(sources));
   }
 
+  /**
+   * Computes total stored article count and per-source article counts for admin visibility.
+   */
+  async getArticleStatsBySource(): Promise<{
+    totalArticles: number;
+    articleCountBySource: Record<string, number>;
+  }> {
+    const ids = await this.listAllArticleIds();
+    const articleCountBySource: Record<string, number> = {};
+    let totalArticles = 0;
+
+    const batchSize = 25;
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const chunk = ids.slice(i, i + batchSize);
+      const fetched = await Promise.all(chunk.map((id) => this.getArticle(id)));
+      for (const art of fetched) {
+        if (!art) continue;
+        totalArticles++;
+        articleCountBySource[art.sourceName] = (articleCountBySource[art.sourceName] ?? 0) + 1;
+      }
+    }
+
+    return { totalArticles, articleCountBySource };
+  }
+
   async isOnCooldown(id: string): Promise<boolean> {
     const val = await this.kv.get(KV_KEYS.cooldown(id));
     return val !== null;

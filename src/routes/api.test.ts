@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
   AddSourceResponse,
+  AdminSourcesResponse,
   Article,
   BackfillSummary,
   IngestSummary,
@@ -264,6 +265,16 @@ describe('Sift API & KV Pool behavior', () => {
     const backfillSummary = (await backfillRes.json()) as BackfillSummary;
     expect(backfillSummary.scanned).toBe(2);
     expect(backfillSummary.poolsRebuilt).toBe(true);
+
+    // GET /api/admin/sources includes totalFeeds, totalArticles, and per-source counts
+    const sourcesRes = await app.request('/api/admin/sources', {}, env);
+    expect(sourcesRes.status).toBe(200);
+    const sourcesBody = (await sourcesRes.json()) as AdminSourcesResponse;
+    expect(sourcesBody.stats).toEqual({
+      totalFeeds: 1,
+      totalArticles: 2,
+      articleCountBySource: { 'Test Feed': 2 },
+    });
   });
 
   it('validates RSS/Atom feeds before adding via POST /api/admin/sources', async () => {

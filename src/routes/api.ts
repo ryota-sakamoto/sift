@@ -160,8 +160,18 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
 
   api.get('/admin/sources', async (c) => {
     const store = new SiftKvStore(c.env.SIFT_KV);
-    const sources = await store.getSources();
-    return c.json({ sources });
+    const [sources, articleStats] = await Promise.all([
+      store.getSources(),
+      store.getArticleStatsBySource(),
+    ]);
+    return c.json({
+      sources,
+      stats: {
+        totalFeeds: sources.length,
+        totalArticles: articleStats.totalArticles,
+        articleCountBySource: articleStats.articleCountBySource,
+      },
+    });
   });
 
   api.post('/admin/sources/validate', async (c) => {

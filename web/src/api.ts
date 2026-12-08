@@ -1,6 +1,7 @@
 import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
 import type {
   AddSourceResponse,
+  AdminSourcesResponse,
   BackfillSummary,
   BookmarksResponse,
   FeedSource,
@@ -71,9 +72,9 @@ export async function fetchBookmarks(signal?: AbortSignal): Promise<BookmarksRes
   return handleJsonResponse<BookmarksResponse>(res);
 }
 
-export async function fetchSources(signal?: AbortSignal): Promise<{ sources: FeedSource[] }> {
+export async function fetchSources(signal?: AbortSignal): Promise<AdminSourcesResponse> {
   const res = await fetch('/api/admin/sources', { signal });
-  return handleJsonResponse<{ sources: FeedSource[] }>(res);
+  return handleJsonResponse<AdminSourcesResponse>(res);
 }
 
 export async function addSource(input: {

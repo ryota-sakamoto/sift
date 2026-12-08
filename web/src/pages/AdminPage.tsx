@@ -20,18 +20,21 @@ import {
   TAXONOMY_LABELS,
   type TaxonomyTag,
 } from '@shared/taxonomy';
-import type { BackfillSummary, FeedSource, IngestSummary } from '@shared/types';
+import type { AdminSourcesStats, BackfillSummary, FeedSource, IngestSummary } from '@shared/types';
 import {
   AlertCircle,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   Download,
+  Pencil,
   Plus,
   RefreshCw,
   Rss,
   Trash2,
+  X,
 } from 'lucide-react';
-import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import {
   addSource,
@@ -43,8 +46,25 @@ import {
 } from '../api';
 import { TopBar } from '../components/TopBar';
 
+const EMPTY_STATS: AdminSourcesStats = {
+  totalFeeds: 0,
+  totalArticles: 0,
+  articleCountBySource: {},
+};
+
+function toggleTagInList(list: TaxonomyTag[], tag: TaxonomyTag): TaxonomyTag[] {
+  if (list.includes(tag)) {
+    return list.filter((t) => t !== tag);
+  }
+  if (list.length >= MAX_TAGS_PER_ARTICLE) {
+    return list;
+  }
+  return [...list, tag];
+}
+
 export function AdminPage() {
   const [sources, setSources] = useState<FeedSource[]>([]);
+  const [stats, setStats] = useState<AdminSourcesStats>(EMPTY_STATS);
   const [isLoadingSources, setIsLoadingSources] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -53,6 +73,11 @@ export function AdminPage() {
   const [newTags, setNewTags] = useState<TaxonomyTag[]>([]);
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [suggestedUrl, setSuggestedUrl] = useState<string | null>(null);
+
+  const [editingUrl, setEditingUrl] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editTags, setEditTags] = useState<TaxonomyTag[]>([]);
+  const [feedUpdatedNotice, setFeedUpdatedNotice] = useState<string | null>(null);
 
   const [maxNewPerRun, setMaxNewPerRun] = useState('50');
   const [isIngesting, setIsIngesting] = useState(false);
@@ -63,6 +88,16 @@ export function AdminPage() {
 
   const [error, setError] = useState<string | null>(null);
 
+  const refreshSourcesAndStats = useCallback(async () => {
+    try {
+      const data = await fetchSources();
+      setSources(data.sources);
+      setStats(data.stats);
+    } catch {
+      // Non-fatal refresh error
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -70,6 +105,7 @@ export function AdminPage() {
       try {
         const data = await fetchSources(controller.signal);
         setSources(data.sources);
+        setStats(data.stats);
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Failed to load feed sources');
@@ -82,18 +118,6 @@ export function AdminPage() {
 
     return () => controller.abort();
   }, []);
-
-  const toggleNewTag = (tag: TaxonomyTag) => {
-    setNewTags((prev) => {
-      if (prev.includes(tag)) {
-        return prev.filter((t) => t !== tag);
-      }
-      if (prev.length >= MAX_TAGS_PER_ARTICLE) {
-        return prev;
-      }
-      return [...prev, tag];
-    });
-  };
 
   const handleAddSource = async (event: FormEvent) => {
     event.preventDefault();
@@ -117,6 +141,7 @@ export function AdminPage() {
         ...(newTags.length > 0 ? { tags: newTags } : {}),
       });
       setSources(result.sources);
+      setStats((prev) => ({ ...prev, totalFeeds: result.sources.length }));
       setNewName('');
       setNewUrl('');
       setNewTags([]);
@@ -136,13 +161,63 @@ export function AdminPage() {
     }
   };
 
+  const startEditing = (source: FeedSource) => {
+    setError(null);
+    setFeedUpdatedNotice(null);
+    setEditingUrl(source.url);
+    setEditName(source.name);
+    setEditTags(source.tags ? [...source.tags] : []);
+  };
+
+  const cancelEditing = () => {
+    setEditingUrl(null);
+    setEditName('');
+    setEditTags([]);
+  };
+
+  const handleSaveEdit = async (urlToUpdate: string) => {
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setError('Feed name cannot be empty.');
+      return;
+    }
+
+    setError(null);
+    setFeedUpdatedNotice(null);
+    const nextSources = sources.map((s) => {
+      if (s.url !== urlToUpdate) return s;
+      return editTags.length > 0
+        ? { name: trimmedName, url: s.url, tags: editTags }
+        : { name: trimmedName, url: s.url };
+    });
+
+    setIsSaving(true);
+    try {
+      const saved = await saveSources(nextSources);
+      setSources(saved.sources);
+      setEditingUrl(null);
+      setFeedUpdatedNotice(
+        `Updated "${trimmedName}". Run "Re-tag & Rebuild Pools" above if you want updated tags applied to existing articles.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update feed');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleRemoveSource = async (urlToRemove: string) => {
     setError(null);
+    setFeedUpdatedNotice(null);
     const nextSources = sources.filter((s) => s.url !== urlToRemove);
     setIsSaving(true);
     try {
       const saved = await saveSources(nextSources);
       setSources(saved.sources);
+      setStats((prev) => ({ ...prev, totalFeeds: saved.sources.length }));
+      if (editingUrl === urlToRemove) {
+        cancelEditing();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove feed source');
     } finally {
@@ -161,6 +236,7 @@ export function AdminPage() {
     try {
       const result = await triggerIngest(limit);
       setIngestResult(result);
+      await refreshSourcesAndStats();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ingestion failed');
     } finally {
@@ -399,7 +475,7 @@ export function AdminPage() {
                             disabled={isSaving || maxedOut}
                             variant={selected ? 'solid' : 'soft'}
                             highContrast={selected}
-                            onClick={() => toggleNewTag(tag)}
+                            onClick={() => setNewTags((prev) => toggleTagInList(prev, tag))}
                           >
                             {TAXONOMY_LABELS[tag]}
                           </Button>
@@ -429,14 +505,41 @@ export function AdminPage() {
 
             {/* Configured Feeds List */}
             <Card size="3" variant="surface">
-              <Flex align="center" justify="between" mb="3">
+              <Flex align="center" justify="between" gap="2" wrap="wrap" mb="3">
                 <Heading as="h2" size="3">
                   Configured Feeds
                 </Heading>
-                <Badge size="1" variant="soft">
-                  {sources.length} feeds
-                </Badge>
+                <Flex align="center" gap="2">
+                  <Badge size="1" variant="soft">
+                    {sources.length} {sources.length === 1 ? 'feed' : 'feeds'}
+                  </Badge>
+                  <Badge size="1" variant="outline">
+                    {stats.totalArticles} {stats.totalArticles === 1 ? 'article' : 'articles'}
+                  </Badge>
+                </Flex>
               </Flex>
+
+              {feedUpdatedNotice && (
+                <Box mb="3">
+                  <Callout.Root color="green" size="1">
+                    <Callout.Icon>
+                      <CheckCircle2 size={15} />
+                    </Callout.Icon>
+                    <Flex align="center" justify="between" gap="3" style={{ width: '100%' }}>
+                      <Callout.Text>{feedUpdatedNotice}</Callout.Text>
+                      <Button
+                        type="button"
+                        size="1"
+                        variant="ghost"
+                        color="green"
+                        onClick={() => setFeedUpdatedNotice(null)}
+                      >
+                        Dismiss
+                      </Button>
+                    </Flex>
+                  </Callout.Root>
+                </Box>
+              )}
 
               {isLoadingSources ? (
                 <Flex direction="column" gap="3">
@@ -448,65 +551,154 @@ export function AdminPage() {
                 <Flex direction="column" align="center" gap="2" py="6">
                   <Rss size={20} color="var(--gray-9)" />
                   <Text size="2" color="gray">
-                    No feeds configured yet.
+                    No feeds configured yet. Add an RSS or Atom URL above to get started.
                   </Text>
                 </Flex>
               ) : (
                 <Flex direction="column">
-                  {sources.map((source, idx) => (
-                    <Fragment key={source.url}>
-                      {idx > 0 && <Separator size="4" />}
-                      <Flex align="center" justify="between" gap="3" py="3" wrap="wrap">
-                        <Flex direction="column" gap="1" style={{ minWidth: 0, flex: 1 }}>
-                          <Flex align="center" gap="2" wrap="wrap">
-                            <Text size="2" weight="medium">
-                              {source.name}
-                            </Text>
-                            {source.tags?.map((tag) => (
-                              <Badge
-                                key={tag}
-                                size="1"
-                                variant="soft"
-                                style={{ fontFamily: 'var(--code-font-family)' }}
-                              >
-                                #{tag}
-                              </Badge>
-                            ))}
-                          </Flex>
-                          <RadixLink
-                            href={source.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            size="1"
-                            color="gray"
-                            style={{
-                              fontFamily: 'var(--code-font-family)',
-                              wordBreak: 'break-all',
-                            }}
-                          >
-                            {source.url}{' '}
-                            <ArrowUpRight
-                              size={12}
-                              style={{ display: 'inline', verticalAlign: '-1px' }}
-                            />
-                          </RadixLink>
-                        </Flex>
+                  {sources.map((source, idx) => {
+                    const isEditing = editingUrl === source.url;
+                    const articleCount = stats.articleCountBySource[source.name] ?? 0;
 
-                        <Button
-                          type="button"
-                          size="1"
-                          variant="outline"
-                          color="red"
-                          disabled={isSaving}
-                          onClick={() => void handleRemoveSource(source.url)}
-                          title={`Remove ${source.name}`}
-                        >
-                          <Trash2 size={13} />
-                          Remove
-                        </Button>
-                      </Flex>
-                    </Fragment>
-                  ))}
+                    return (
+                      <Fragment key={source.url}>
+                        {idx > 0 && <Separator size="4" />}
+                        {isEditing ? (
+                          <Flex direction="column" gap="3" py="3">
+                            <Flex direction="column" gap="1">
+                              <Text size="1" weight="medium" color="gray">
+                                Display Name
+                              </Text>
+                              <TextField.Root
+                                value={editName}
+                                onChange={(e) => setEditName(e.target.value)}
+                                disabled={isSaving}
+                              />
+                            </Flex>
+
+                            <Flex direction="column" gap="2">
+                              <Text size="1" weight="medium" color="gray">
+                                Fallback Tags (up to 3)
+                              </Text>
+                              <Flex gap="1" wrap="wrap">
+                                {FIXED_TAXONOMY.map((tag) => {
+                                  const selected = editTags.includes(tag);
+                                  const maxedOut =
+                                    !selected && editTags.length >= MAX_TAGS_PER_ARTICLE;
+                                  return (
+                                    <Button
+                                      key={tag}
+                                      type="button"
+                                      size="1"
+                                      radius="full"
+                                      disabled={isSaving || maxedOut}
+                                      variant={selected ? 'solid' : 'soft'}
+                                      highContrast={selected}
+                                      onClick={() =>
+                                        setEditTags((prev) => toggleTagInList(prev, tag))
+                                      }
+                                    >
+                                      {TAXONOMY_LABELS[tag]}
+                                    </Button>
+                                  );
+                                })}
+                              </Flex>
+                            </Flex>
+
+                            <Flex align="center" gap="2">
+                              <Button
+                                type="button"
+                                size="1"
+                                variant="solid"
+                                highContrast
+                                disabled={isSaving}
+                                onClick={() => void handleSaveEdit(source.url)}
+                              >
+                                <Check size={13} />
+                                {isSaving ? 'Saving…' : 'Save'}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="1"
+                                variant="outline"
+                                disabled={isSaving}
+                                onClick={cancelEditing}
+                              >
+                                <X size={13} />
+                                Cancel
+                              </Button>
+                            </Flex>
+                          </Flex>
+                        ) : (
+                          <Flex align="center" justify="between" gap="3" py="3" wrap="wrap">
+                            <Flex direction="column" gap="1" style={{ minWidth: 0, flex: 1 }}>
+                              <Flex align="center" gap="2" wrap="wrap">
+                                <Text size="2" weight="medium">
+                                  {source.name}
+                                </Text>
+                                <Badge size="1" variant="outline" color="gray">
+                                  {articleCount} {articleCount === 1 ? 'article' : 'articles'}
+                                </Badge>
+                                {source.tags?.map((tag) => (
+                                  <Badge
+                                    key={tag}
+                                    size="1"
+                                    variant="soft"
+                                    style={{ fontFamily: 'var(--code-font-family)' }}
+                                  >
+                                    #{tag}
+                                  </Badge>
+                                ))}
+                              </Flex>
+                              <RadixLink
+                                href={source.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                size="1"
+                                color="gray"
+                                style={{
+                                  fontFamily: 'var(--code-font-family)',
+                                  wordBreak: 'break-all',
+                                }}
+                              >
+                                {source.url}{' '}
+                                <ArrowUpRight
+                                  size={12}
+                                  style={{ display: 'inline', verticalAlign: '-1px' }}
+                                />
+                              </RadixLink>
+                            </Flex>
+
+                            <Flex align="center" gap="2">
+                              <Button
+                                type="button"
+                                size="1"
+                                variant="outline"
+                                disabled={isSaving}
+                                onClick={() => startEditing(source)}
+                                title={`Edit ${source.name}`}
+                              >
+                                <Pencil size={13} />
+                                Edit
+                              </Button>
+                              <Button
+                                type="button"
+                                size="1"
+                                variant="outline"
+                                color="red"
+                                disabled={isSaving}
+                                onClick={() => void handleRemoveSource(source.url)}
+                                title={`Remove ${source.name}`}
+                              >
+                                <Trash2 size={13} />
+                                Remove
+                              </Button>
+                            </Flex>
+                          </Flex>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 </Flex>
               )}
             </Card>
