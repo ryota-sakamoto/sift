@@ -1,6 +1,6 @@
 import { FIXED_TAXONOMY, type ArticleStatus, type TaxonomyTag } from '../shared/taxonomy';
 import type { Article, EraFilter, FeedSource, LengthFilter } from '../shared/types';
-import { DEFAULT_COOLDOWN_TTL_SECONDS, DEFAULT_FEED_SOURCES } from './types';
+import { DEFAULT_COOLDOWN_TTL_SECONDS } from './types';
 
 export const KV_KEYS = {
   article: (id: string) => `article:${id}`,
@@ -85,10 +85,7 @@ export class SiftKvStore {
 
   async getSources(): Promise<FeedSource[]> {
     const stored = await this.kv.get<FeedSource[]>(KV_KEYS.sourcesConfig, 'json');
-    if (Array.isArray(stored) && stored.length > 0) {
-      return stored;
-    }
-    return DEFAULT_FEED_SOURCES;
+    return Array.isArray(stored) ? stored : [];
   }
 
   async putSources(sources: FeedSource[]): Promise<void> {

@@ -20,13 +20,17 @@ npm run dev:web     # Vite frontend only
 
 Open `http://localhost:5173` (or your LAN/Tailscale hostname on port `5173`):
 
+- `/admin` — Add your RSS/Atom feeds (validated live) and click **Run Ingest**
 - `/` — Discover (press `r` to reroll)
 - `/bookmarks` — Saved bookmarks
-- `/admin` — Add/remove RSS feeds and trigger ingestion or pool rebuilds
 
-Or trigger an initial ingestion via `curl`:
+Or add a feed and trigger ingestion via `curl`:
 
 ```bash
+curl -X POST http://127.0.0.1:8787/api/admin/sources \
+  -H "Content-Type: application/json" \
+  -d '{ "url": "https://example.com/feed.xml", "tags": ["linux"] }'
+
 curl -X POST http://127.0.0.1:8787/api/admin/ingest \
   -H "Content-Type: application/json" \
   -d '{ "maxNewPerRun": 25 }'
@@ -64,15 +68,22 @@ npm run deploy      # Build frontend and deploy to Cloudflare
 
 Replace `BASE_URL` with `http://127.0.0.1:8787` (local) or your deployed domain. When calling a Cloudflare Access-protected domain from `curl`, pass `-H "CF-Access-Client-Id: $CF_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_CLIENT_SECRET"`.
 
-**Update RSS/Atom feeds (with optional fallback `tags`):**
+**Add a single RSS/Atom feed (validated before saving):**
+
+```bash
+curl -X POST "$BASE_URL/api/admin/sources" \
+  -H "Content-Type: application/json" \
+  -d '{ "url": "https://example.com/feed.xml", "tags": ["networking"] }'
+```
+
+**Replace the full feed list:**
 
 ```bash
 curl -X PUT "$BASE_URL/api/admin/sources" \
   -H "Content-Type: application/json" \
   -d '{
     "sources": [
-      { "name": "Cloudflare Blog", "url": "https://blog.cloudflare.com/rss/", "tags": ["networking", "security"] },
-      { "name": "Julia Evans", "url": "https://jvns.ca/atom.xml", "tags": ["linux", "networking"] }
+      { "name": "Example Engineering", "url": "https://example.com/feed.xml", "tags": ["networking"] }
     ]
   }'
 ```
