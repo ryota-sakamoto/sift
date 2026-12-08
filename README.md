@@ -16,8 +16,9 @@ To test LLM ingestion locally with an OpenAI-compatible API instead of remote Wo
 Or run them separately:
 
 ```bash
-npm run dev:worker  # Worker API only
-npm run dev:web     # Vite frontend only
+npm run dev:worker         # Worker API only (local bindings, offline-friendly)
+npm run dev:worker:remote  # Worker API with remote Workers AI binding (requires wrangler login)
+npm run dev:web            # Vite frontend only
 ```
 
 Trigger an initial local ingestion to populate KV:
