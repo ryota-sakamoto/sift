@@ -23,8 +23,8 @@
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",
     "@radix-ui/themes": "^3.3.0",
-    "hono": "^4.7.0",
-    "lucide-react": "^0.475.0",
+    "hono": "^5.0.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router": "^8.5.3",
@@ -33,19 +33,19 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261207.1",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.14",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
     "happy-dom": "^21.0.4",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
-    "typescript": "^5.7.3",
-    "vite": "^6.1.0",
-    "vitest": "^3.0.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
     "wrangler": "^4.171.1"
   }
 }

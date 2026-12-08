@@ -3,15 +3,15 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
 
 export default defineConfig({
-  root: resolve(__dirname, 'web'),
+  root: resolve(import.meta.dirname, 'web'),
   plugins: [react()],
   resolve: {
     alias: {
-      '@shared': resolve(__dirname, 'shared'),
+      '@shared': resolve(import.meta.dirname, 'shared'),
     },
   },
   build: {
-    outDir: resolve(__dirname, 'dist/web'),
+    outDir: resolve(import.meta.dirname, 'dist/web'),
     emptyOutDir: true,
   },
   server: {

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 const sharedAlias = {
-  '@shared': resolve(__dirname, 'shared'),
+  '@shared': resolve(import.meta.dirname, 'shared'),
 };
 
 export default defineConfig({
