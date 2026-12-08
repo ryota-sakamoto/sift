@@ -1,6 +1,9 @@
 import type { ArticleStatus } from '@shared/taxonomy';
 import type {
+  BackfillSummary,
   BookmarksResponse,
+  FeedSource,
+  IngestSummary,
   RandomArticlesResponse,
   RandomQueryFilters,
   UpdateStatusResponse,
@@ -51,4 +54,34 @@ export async function updateArticleStatus(
 export async function fetchBookmarks(signal?: AbortSignal): Promise<BookmarksResponse> {
   const res = await fetch('/api/bookmarks', { signal });
   return handleJsonResponse<BookmarksResponse>(res);
+}
+
+export async function fetchSources(signal?: AbortSignal): Promise<{ sources: FeedSource[] }> {
+  const res = await fetch('/api/admin/sources', { signal });
+  return handleJsonResponse<{ sources: FeedSource[] }>(res);
+}
+
+export async function saveSources(sources: FeedSource[]): Promise<{ sources: FeedSource[] }> {
+  const res = await fetch('/api/admin/sources', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sources }),
+  });
+  return handleJsonResponse<{ sources: FeedSource[] }>(res);
+}
+
+export async function triggerIngest(maxNewPerRun?: number): Promise<IngestSummary> {
+  const res = await fetch('/api/admin/ingest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(maxNewPerRun ? { maxNewPerRun } : {}),
+  });
+  return handleJsonResponse<IngestSummary>(res);
+}
+
+export async function triggerBackfill(): Promise<BackfillSummary> {
+  const res = await fetch('/api/admin/backfill', {
+    method: 'POST',
+  });
+  return handleJsonResponse<BackfillSummary>(res);
 }

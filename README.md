@@ -18,15 +18,19 @@ npm run dev:worker  # Worker API only
 npm run dev:web     # Vite frontend only
 ```
 
-Trigger an initial local ingestion to populate KV from the default RSS feeds:
+Open `http://localhost:5173` (or your LAN/Tailscale hostname on port `5173`):
+
+- `/` — Discover (press `r` to reroll)
+- `/bookmarks` — Saved bookmarks
+- `/admin` — Add/remove RSS feeds and trigger ingestion or pool rebuilds
+
+Or trigger an initial ingestion via `curl`:
 
 ```bash
 curl -X POST http://127.0.0.1:8787/api/admin/ingest \
   -H "Content-Type: application/json" \
   -d '{ "maxNewPerRun": 25 }'
 ```
-
-Then open `http://localhost:5173` (or your LAN/Tailscale hostname on port `5173`) and press `r` to reroll.
 
 ## Scripts
 
