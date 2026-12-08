@@ -55,3 +55,19 @@ export function isLengthFilter(value: string): value is LengthFilter {
 export function isEraFilter(value: string): value is EraFilter {
   return (ERA_FILTERS as readonly string[]).includes(value);
 }
+
+/**
+ * Normalizes, deduplicates, and caps raw tag strings strictly to FIXED_TAXONOMY (max 3).
+ */
+export function normalizeTaxonomyTags(rawTags: readonly string[] | undefined): TaxonomyTag[] {
+  if (!rawTags) return [];
+  const result: TaxonomyTag[] = [];
+  for (const raw of rawTags) {
+    const normalized = raw.trim().toLowerCase().replace(/\s+/g, '-');
+    if (isTaxonomyTag(normalized) && !result.includes(normalized)) {
+      result.push(normalized);
+      if (result.length >= MAX_TAGS_PER_ARTICLE) break;
+    }
+  }
+  return result;
+}

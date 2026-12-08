@@ -231,11 +231,11 @@ describe('Sift API & KV Pool behavior', () => {
     expect(summary.newArticlesAdded).toBe(2);
     expect(summary.errors).toEqual([]);
 
-    // Both unread articles are in pool:default; database-tagged article is in pool:tag:database
+    // Both unread articles are in pool:default; feed tag ('architecture') fills remaining slots up to 3
     const defaultPool = await store.getPool(KV_KEYS.poolDefault);
     expect(defaultPool).toHaveLength(2);
     expect(await store.getPool(KV_KEYS.poolTag('database'))).toHaveLength(1);
-    expect(await store.getPool(KV_KEYS.poolTag('architecture'))).toHaveLength(1);
+    expect(await store.getPool(KV_KEYS.poolTag('architecture'))).toHaveLength(2);
 
     // Second ingest deduplicates both articles
     const ingestRes2 = await app.request(
@@ -304,13 +304,13 @@ describe('Sift API & KV Pool behavior', () => {
     const htmlBody = (await htmlRes.json()) as { suggestedUrl?: string };
     expect(htmlBody.suggestedUrl).toBe('https://blog.example.com/rss.xml');
 
-    // 3. Valid RSS feed added with auto-detected feed title when name omitted
+    // 3. Valid RSS feed added with auto-detected feed title and auto-derived feed tags when omitted
     const okRes = await app.request(
       '/api/admin/sources',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: 'https://blog.example.com/rss.xml', tags: ['linux'] }),
+        body: JSON.stringify({ url: 'https://blog.example.com/rss.xml' }),
       },
       env,
     );
@@ -318,10 +318,28 @@ describe('Sift API & KV Pool behavior', () => {
     const okBody = (await okRes.json()) as AddSourceResponse;
     expect(okBody.source.name).toBe('Kernel Deep Dives');
     expect(okBody.source.tags).toEqual(['linux']);
+    expect(okBody.validation.inferredTags).toEqual(['linux']);
     expect(okBody.validation.itemCount).toBe(1);
     expect(okBody.sources).toHaveLength(2);
 
-    // 4. Duplicate URL rejected with 409
+    // 4. Manual tags override auto-derived feed tags when explicitly provided
+    const manualRes = await app.request(
+      '/api/admin/sources',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: 'https://blog.example.com/custom.xml',
+          tags: ['networking'],
+        }),
+      },
+      env,
+    );
+    expect(manualRes.status).toBe(201);
+    const manualBody = (await manualRes.json()) as AddSourceResponse;
+    expect(manualBody.source.tags).toEqual(['networking']);
+
+    // 5. Duplicate URL rejected with 409
     const dupRes = await app.request(
       '/api/admin/sources',
       {
@@ -358,5 +376,49 @@ describe('Sift API & KV Pool behavior', () => {
     expect(invalidTagRes.status).toBe(400);
     const invalidLengthRes = await app.request('/api/random?length=marathon', {}, env);
     expect(invalidLengthRes.status).toBe(400);
+  });
+
+  it('backfills untagged feeds via pluggable feedTagger without overwriting manually tagged feeds', async () => {
+    const mockKv = new MemoryKVNamespace();
+    const store = new SiftKvStore(mockKv.asKVNamespace());
+
+    await store.putSources([
+      { name: 'Untagged Feed', url: 'https://untagged.example.com/rss.xml' },
+      { name: 'Manual Feed', url: 'https://manual.example.com/rss.xml', tags: ['security'] },
+    ]);
+
+    const untaggedArticle = makeArticle({
+      id: 'u1',
+      sourceName: 'Untagged Feed',
+      title: 'A General Engineering Reflection',
+      rawExcerpt: 'Thoughts on building software over a decade.',
+      tags: [],
+    });
+    await store.putArticle(untaggedArticle);
+    await store.syncArticlePools(untaggedArticle);
+
+    const app = createApp({
+      feedTagger: async ({ feedTitle }) =>
+        feedTitle === 'Untagged Feed' ? ['compilers', 'performance'] : ['linux'],
+    });
+    const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
+
+    const res = await app.request('/api/admin/backfill', { method: 'POST' }, env);
+    expect(res.status).toBe(200);
+    const summary = (await res.json()) as BackfillSummary;
+    expect(summary.feedsTagged).toBe(1);
+    expect(summary.updated).toBe(1);
+
+    const updatedSources = await store.getSources();
+    expect(updatedSources).toEqual([
+      {
+        name: 'Untagged Feed',
+        url: 'https://untagged.example.com/rss.xml',
+        tags: ['compilers', 'performance'],
+      },
+      { name: 'Manual Feed', url: 'https://manual.example.com/rss.xml', tags: ['security'] },
+    ]);
+    expect(await store.getPool(KV_KEYS.poolTag('compilers'))).toEqual(['u1']);
+    expect(await store.getPool(KV_KEYS.poolTag('performance'))).toEqual(['u1']);
   });
 });

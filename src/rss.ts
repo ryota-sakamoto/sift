@@ -1,4 +1,5 @@
 import type { FeedValidationResult } from '../shared/types';
+import { resolveFeedTags, type FeedTagger, type FeedTaggingSampleItem } from './tagger';
 import { decodeHtmlEntities, stripHtmlToText } from './text';
 
 export interface ParsedFeedItem {
@@ -267,13 +268,23 @@ export function discoverFeedUrlFromHtml(html: string, pageUrl: string): string |
   return undefined;
 }
 
+export function toFeedTaggingSamples(items: readonly ParsedFeedItem[]): FeedTaggingSampleItem[] {
+  return items.map((item) => ({
+    title: item.title,
+    excerpt: item.cleanText,
+    categories: item.categories,
+  }));
+}
+
 /**
- * Fetches a feed URL with a bounded timeout and verifies it parses into valid RSS/Atom items.
+ * Fetches a feed URL with a bounded timeout, verifies it parses into valid RSS/Atom items,
+ * and derives feed-level taxonomy tags via `feedTagger`.
  */
 export async function validateFeedUrl(
   rawUrl: string,
   fetchFn: typeof fetch = fetch,
   timeoutMs = 8000,
+  feedTagger?: FeedTagger,
 ): Promise<FeedValidationResult> {
   const url = rawUrl.trim();
   let parsedUrl: URL;
@@ -329,10 +340,21 @@ export async function validateFeedUrl(
     };
   }
 
+  const feedTitle = extractFeedTitle(body);
+  const inferredTags = await resolveFeedTags(
+    {
+      feedTitle,
+      feedUrl: url,
+      items: toFeedTaggingSamples(items),
+    },
+    feedTagger,
+  );
+
   return {
     valid: true,
-    feedTitle: extractFeedTitle(body),
+    feedTitle,
     itemCount: items.length,
     sampleTitle: items[0]?.title,
+    ...(inferredTags.length > 0 ? { inferredTags } : {}),
   };
 }

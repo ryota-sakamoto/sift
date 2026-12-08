@@ -45,6 +45,7 @@ export interface IngestSummary {
 }
 
 export interface BackfillSummary {
+  feedsTagged: number;
   scanned: number;
   updated: number;
   poolsRebuilt: boolean;
@@ -58,6 +59,7 @@ export interface FeedValidationResult {
   feedTitle?: string;
   itemCount?: number;
   sampleTitle?: string;
+  inferredTags?: TaxonomyTag[];
 }
 
 export interface AddSourceResponse {
@@ -67,6 +69,7 @@ export interface AddSourceResponse {
     feedTitle?: string;
     itemCount: number;
     sampleTitle?: string;
+    inferredTags?: TaxonomyTag[];
   };
 }
 

@@ -4,10 +4,10 @@ import {
   ERA_FILTERS,
   FIXED_TAXONOMY,
   LENGTH_FILTERS,
-  MAX_TAGS_PER_ARTICLE,
   isEraFilter,
   isLengthFilter,
   isTaxonomyTag,
+  normalizeTaxonomyTags,
   type TaxonomyTag,
 } from './taxonomy';
 import type { FeedSource } from './types';
@@ -21,16 +21,8 @@ const normalizedTagsSchema = z
   .array(z.string())
   .optional()
   .transform((rawTags): TaxonomyTag[] | undefined => {
-    if (!rawTags) return undefined;
-    const deduped: TaxonomyTag[] = [];
-    for (const raw of rawTags) {
-      const norm = raw.trim().toLowerCase();
-      if (isTaxonomyTag(norm) && !deduped.includes(norm)) {
-        deduped.push(norm);
-        if (deduped.length >= MAX_TAGS_PER_ARTICLE) break;
-      }
-    }
-    return deduped.length > 0 ? deduped : undefined;
+    const normalized = normalizeTaxonomyTags(rawTags);
+    return normalized.length > 0 ? normalized : undefined;
   });
 
 export const randomQuerySchema = z

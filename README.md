@@ -8,8 +8,8 @@ Instead of an endless unread queue, Sift deals a distraction-free hand of **3 ra
 
 - **Distraction-free Discovery (`/`)** — Draws 3 unread articles at a time (preferring distinct sources), with keyboard reroll (`r`), **I'm Feeling Lucky**, one-click **Done / Undo**, and `System` / `Light` / `Dark` theme switching.
 - **Instant Filters** — Filter by **Topic** (10 fixed categories), **Length** (`quick` `< 5m`, `medium` `5–15m`, `deep` `> 15m`), and **Era** (`recent` `≤ 1 year`, `classic` `≥ 3 years`), synced directly to the URL query string.
-- **Deterministic Ingestion & Tagging** — Parses RSS 2.0, RDF, and Atom feeds using Web Standard APIs, fetches full `<article>`/`<main>` HTML text when a feed only provides a short teaser, deduplicates by canonicalized URL hash, and assigns up to 3 tags deterministically.
-- **Feed Admin (`/admin`)** — Live feed validation with automatic HTML `<link rel="alternate">` feed discovery, inline editing of display names and fallback tags, manual ingestion, and full pool/tag backfills.
+- **Deterministic Ingestion & Tagging** — Parses RSS 2.0, RDF, and Atom feeds using Web Standard APIs, auto-derives feed-level tags (up to 3) via a pluggable `FeedTagger` when omitted, fetches full `<article>`/`<main>` HTML text for short feed teasers, deduplicates by canonicalized URL hash, and combines per-article category/keyword tags with the feed's tags.
+- **Feed Admin (`/admin`)** — Live feed validation with automatic HTML `<link rel="alternate">` feed discovery and automatic feed tag detection, inline editing of display names and feed tags, manual ingestion, and full feed/article tag & pool backfills.
 
 ## Architecture & KV Data Model
 
@@ -26,9 +26,11 @@ All state lives in a single Cloudflare KV namespace (`SIFT_KV`):
 
 ### Fixed Topic Taxonomy
 
-Articles and feed fallback `tags` use up to 3 tags from:
+Articles and feeds use up to 3 tags from:
 
 `linux` · `distributed-systems` · `database` · `networking` · `compilers` · `security` · `performance` · `architecture` · `devops` · `ai-systems`
+
+When adding, ingesting, or backfilling a feed without explicit `tags`, Sift automatically derives feed tags from the feed title and sample items via the pluggable `FeedTagger` in `src/tagger.ts` (ready for future async LLM feed classification, with manual override in `/admin`). Article tagging scores per-article `<category>` labels and title/excerpt keywords first, then fills remaining slots (up to 3) or falls back using the feed's tags.
 
 ## Run Locally
 
@@ -87,17 +89,17 @@ npm run deploy      # Build frontend and deploy Worker to Cloudflare
 
 ## API Reference
 
-| Method & Path                      | Description                                                                            |
-| ---------------------------------- | -------------------------------------------------------------------------------------- |
-| `GET /api/health`                  | Health check and active `FIXED_TAXONOMY` list                                          |
-| `GET /api/random`                  | Draw random unread articles (`count=1..5`, `tag`, `length`, `era`, `exclude=id1,id2`)  |
-| `POST /api/articles/:id/status`    | Update article status (`{ "status": "done" \| "unread" }`) and sync KV pools           |
-| `GET /api/admin/sources`           | List configured feeds and per-source stored article counts                             |
-| `POST /api/admin/sources/validate` | Live-validate a feed URL (`{ "url" }`), discovering alternate feed links on HTML pages |
-| `POST /api/admin/sources`          | Validate and add a feed (`{ "url", "name"?, "tags"? }`)                                |
-| `PUT /api/admin/sources`           | Replace the full feed list (`{ "sources": [...] }` or `[...]`)                         |
-| `POST /api/admin/ingest`           | Fetch feeds and ingest new articles (`{ "maxNewPerRun"?: number }`)                    |
-| `POST /api/admin/backfill`         | Re-derive tags & summaries from stored `rawExcerpt` and rebuild all KV pools           |
+| Method & Path                      | Description                                                                                           |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET /api/health`                  | Health check and active `FIXED_TAXONOMY` list                                                         |
+| `GET /api/random`                  | Draw random unread articles (`count=1..5`, `tag`, `length`, `era`, `exclude=id1,id2`)                 |
+| `POST /api/articles/:id/status`    | Update article status (`{ "status": "done" \| "unread" }`) and sync KV pools                          |
+| `GET /api/admin/sources`           | List configured feeds and per-source stored article counts                                            |
+| `POST /api/admin/sources/validate` | Live-validate a feed URL (`{ "url" }`), discovering alternate HTML feed links and inferring feed tags |
+| `POST /api/admin/sources`          | Validate and add a feed (`{ "url", "name"?, "tags"? }`; auto-tags feed when `tags` omitted)           |
+| `PUT /api/admin/sources`           | Replace the full feed list (`{ "sources": [...] }` or `[...]`)                                        |
+| `POST /api/admin/ingest`           | Fetch feeds, auto-tag untagged feeds, and ingest new articles (`{ "maxNewPerRun"?: number }`)         |
+| `POST /api/admin/backfill`         | Auto-tag untagged feeds, re-derive article tags & summaries from `rawExcerpt`, and rebuild KV pools   |
 
 ### CLI Examples
 

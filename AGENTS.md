@@ -47,8 +47,9 @@ Always run `npm run fmt && npm run check` before finishing changes.
 
 ### Tagging & Taxonomy
 
-- Tags must always come strictly from `FIXED_TAXONOMY` in `shared/taxonomy.ts` (max 3 per article).
-- `src/tagger.ts` assigns tags deterministically from RSS `<category>` labels, title/excerpt keywords, and optional per-source fallback `tags`.
+- Tags must always come strictly from `FIXED_TAXONOMY` in `shared/taxonomy.ts` (max 3 per feed or article, sanitized via `normalizeTaxonomyTags`).
+- Feed-level `tags` on `FeedSource` are auto-derived from the feed title and sample items via the pluggable async-capable `FeedTagger` (`deriveFeedTags` / `resolveFeedTags` in `src/tagger.ts`) on feed add, ingestion, and backfill whenever `tags` are omitted, while preserving manual overrides from Admin.
+- `deriveTags` in `src/tagger.ts` scores per-article RSS `<category>` labels and title/excerpt keywords first, then fills remaining slots (up to 3) or falls back using the feed's `tags`.
 - `summaryOneLiner` is extracted cleanly from the first 1–2 sentences of the article excerpt (`extractSummarySnippet` in `src/text.ts`).
 
 ### Frontend UX Rules (`web/`)

@@ -70,13 +70,13 @@ function toggleTagInList(list: TaxonomyTag[], tag: TaxonomyTag): TaxonomyTag[] {
   return list.length >= MAX_TAGS_PER_ARTICLE ? list : [...list, tag];
 }
 
-interface FallbackTagPickerProps {
+interface FeedTagPickerProps {
   selectedTags: TaxonomyTag[];
   onToggle: (tag: TaxonomyTag) => void;
   disabled?: boolean;
 }
 
-function FallbackTagPicker({ selectedTags, onToggle, disabled = false }: FallbackTagPickerProps) {
+function FeedTagPicker({ selectedTags, onToggle, disabled = false }: FeedTagPickerProps) {
   return (
     <Flex gap="1" wrap="wrap">
       {FIXED_TAXONOMY.map((tag) => {
@@ -146,13 +146,9 @@ function FeedRow({
 
         <Flex direction="column" gap="2">
           <Text size="1" weight="medium" color="gray">
-            Fallback Tags (up to 3)
+            Feed Tags (up to 3)
           </Text>
-          <FallbackTagPicker
-            selectedTags={editTags}
-            onToggle={onToggleEditTag}
-            disabled={isSaving}
-          />
+          <FeedTagPicker selectedTags={editTags} onToggle={onToggleEditTag} disabled={isSaving} />
         </Flex>
 
         <Flex align="center" gap="2">
@@ -327,8 +323,12 @@ export function AdminPage() {
       const latest = result.validation.sampleTitle
         ? ` (latest: "${result.validation.sampleTitle}")`
         : '';
+      const tagSummary =
+        result.source.tags && result.source.tags.length > 0
+          ? ` [${result.source.tags.map((t) => `#${t}`).join(', ')}]`
+          : '';
       setAddedNotice(
-        `Added "${result.source.name}" — verified ${result.validation.itemCount} feed items${latest}.`,
+        `Added "${result.source.name}"${tagSummary} — verified ${result.validation.itemCount} feed items${latest}.`,
       );
     } catch (err) {
       if (err instanceof ApiError && err.suggestedUrl) {
@@ -432,6 +432,7 @@ export function AdminPage() {
     try {
       const result = await triggerBackfill();
       setBackfillResult(result);
+      await mutate();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Backfill failed');
     } finally {
@@ -616,8 +617,12 @@ export function AdminPage() {
                       <CheckCircle2 size={15} />
                     </Callout.Icon>
                     <Callout.Text>
-                      Backfill complete: scanned {backfillResult.scanned}, updated{' '}
-                      {backfillResult.updated}, pools rebuilt.
+                      Backfill complete:
+                      {backfillResult.feedsTagged > 0
+                        ? ` auto-tagged ${pluralize(backfillResult.feedsTagged, 'feed')},`
+                        : ''}{' '}
+                      scanned {backfillResult.scanned}, updated {backfillResult.updated}, pools
+                      rebuilt.
                     </Callout.Text>
                   </Callout.Root>
                 )}
@@ -662,9 +667,9 @@ export function AdminPage() {
 
                   <Flex direction="column" gap="2">
                     <Text size="1" weight="medium" color="gray">
-                      Fallback Tags (optional, up to 3)
+                      Feed Tags (optional — auto-detected if none selected, up to 3)
                     </Text>
-                    <FallbackTagPicker
+                    <FeedTagPicker
                       selectedTags={newTags}
                       onToggle={(tag) => setNewTags((prev) => toggleTagInList(prev, tag))}
                       disabled={isSaving}

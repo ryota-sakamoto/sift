@@ -2,8 +2,11 @@ import {
   FIXED_TAXONOMY,
   MAX_TAGS_PER_ARTICLE,
   isTaxonomyTag,
+  normalizeTaxonomyTags,
   type TaxonomyTag,
 } from '../shared/taxonomy';
+
+export { normalizeTaxonomyTags };
 
 export interface TaggingInput {
   title: string;
@@ -11,6 +14,28 @@ export interface TaggingInput {
   categories?: string[];
   sourceTags?: TaxonomyTag[];
 }
+
+export interface FeedTaggingSampleItem {
+  title: string;
+  excerpt?: string;
+  categories?: string[];
+}
+
+export interface FeedTaggingInput {
+  feedTitle?: string;
+  feedUrl?: string;
+  items: FeedTaggingSampleItem[];
+}
+
+/**
+ * Pluggable feed-level tagger signature.
+ * Uses deterministic keyword/category scoring today and accepts an async LLM implementation later.
+ */
+export type FeedTagger = (
+  input: FeedTaggingInput,
+) => readonly string[] | Promise<readonly string[]>;
+
+const MAX_FEED_SAMPLE_ITEMS = 15;
 
 const TAG_KEYWORDS: Record<TaxonomyTag, RegExp[]> = {
   linux: [
@@ -27,6 +52,7 @@ const TAG_KEYWORDS: Record<TaxonomyTag, RegExp[]> = {
     /\bext4\b/i,
     /\bzfs\b/i,
     /\bstrace\b/i,
+    /\bepoll\b/i,
   ],
   'distributed-systems': [
     /\bdistributed\b/i,
@@ -166,9 +192,91 @@ function countMatches(text: string, patterns: RegExp[]): number {
   return hits;
 }
 
+function scoreCategories(
+  categories: readonly string[],
+  addScore: (tag: TaxonomyTag, delta: number) => void,
+  exactWeight: number,
+  keywordWeight: number,
+): void {
+  for (const rawCat of categories) {
+    const normalized = rawCat.trim().toLowerCase().replace(/\s+/g, '-');
+    if (isTaxonomyTag(normalized)) {
+      addScore(normalized, exactWeight);
+      continue;
+    }
+    for (const tag of FIXED_TAXONOMY) {
+      if (countMatches(rawCat, TAG_KEYWORDS[tag]) > 0) {
+        addScore(tag, keywordWeight);
+      }
+    }
+  }
+}
+
 /**
- * Deterministically assigns up to 3 tags from FIXED_TAXONOMY using RSS categories,
- * keyword matching on title/excerpt, and optional per-source default tags.
+ * Deterministically assigns up to 3 FIXED_TAXONOMY tags to an RSS/Atom feed from its
+ * feed title and recent sample items (titles, categories, and excerpts).
+ */
+export function deriveFeedTags(input: FeedTaggingInput): TaxonomyTag[] {
+  const scores = new Map<TaxonomyTag, number>();
+  const addScore = (tag: TaxonomyTag, delta: number) => {
+    scores.set(tag, (scores.get(tag) ?? 0) + delta);
+  };
+
+  if (input.feedTitle) {
+    for (const tag of FIXED_TAXONOMY) {
+      const hits = countMatches(input.feedTitle, TAG_KEYWORDS[tag]);
+      if (hits > 0) {
+        addScore(tag, hits * 5);
+      }
+    }
+  }
+
+  for (const item of input.items.slice(0, MAX_FEED_SAMPLE_ITEMS)) {
+    if (item.categories && item.categories.length > 0) {
+      scoreCategories(item.categories, addScore, 3, 2);
+    }
+    for (const tag of FIXED_TAXONOMY) {
+      const titleHits = countMatches(item.title, TAG_KEYWORDS[tag]);
+      if (titleHits > 0) {
+        addScore(tag, titleHits * 2.5);
+      }
+      if (item.excerpt) {
+        const excerptHits = countMatches(item.excerpt, TAG_KEYWORDS[tag]);
+        if (excerptHits > 0) {
+          addScore(tag, Math.min(excerptHits, 2) * 0.75);
+        }
+      }
+    }
+  }
+
+  const ranked = [...scores.entries()]
+    .filter(([, score]) => score > 0)
+    .toSorted((a, b) => b[1] - a[1]);
+
+  const topScore = ranked[0]?.[1] ?? 0;
+  if (topScore <= 0) return [];
+
+  const minSecondaryScore = Math.max(2, topScore * 0.25);
+  return ranked
+    .filter(([, score], idx) => idx === 0 || score >= minSecondaryScore)
+    .slice(0, MAX_TAGS_PER_ARTICLE)
+    .map(([tag]) => tag);
+}
+
+/**
+ * Runs a pluggable FeedTagger (defaulting to deterministic `deriveFeedTags`) and sanitizes its output.
+ */
+export async function resolveFeedTags(
+  input: FeedTaggingInput,
+  feedTagger: FeedTagger = deriveFeedTags,
+): Promise<TaxonomyTag[]> {
+  const raw = await feedTagger(input);
+  return normalizeTaxonomyTags(raw);
+}
+
+/**
+ * Deterministically assigns up to 3 tags from FIXED_TAXONOMY to an article using RSS categories,
+ * keyword matching on title/excerpt, and fills remaining slots (or falls back) from feed tags.
  */
 export function deriveTags(input: TaggingInput): TaxonomyTag[] {
   const scores = new Map<TaxonomyTag, number>();
@@ -177,18 +285,8 @@ export function deriveTags(input: TaggingInput): TaxonomyTag[] {
   };
 
   // 1. Direct or keyword match on RSS/Atom <category> labels
-  const categories = input.categories ?? [];
-  for (const rawCat of categories) {
-    const normalized = rawCat.trim().toLowerCase().replace(/\s+/g, '-');
-    if (isTaxonomyTag(normalized)) {
-      addScore(normalized, 6);
-      continue;
-    }
-    for (const tag of FIXED_TAXONOMY) {
-      if (countMatches(rawCat, TAG_KEYWORDS[tag]) > 0) {
-        addScore(tag, 4);
-      }
-    }
+  if (input.categories && input.categories.length > 0) {
+    scoreCategories(input.categories, addScore, 6, 4);
   }
 
   // 2. Keyword match on title (high weight) and excerpt (moderate weight)
@@ -209,11 +307,11 @@ export function deriveTags(input: TaggingInput): TaxonomyTag[] {
     .toSorted((a, b) => b[1] - a[1])
     .map(([tag]) => tag);
 
-  // 4. Fall back to per-source default tags when no categories or keywords matched
+  // 4. Fill remaining slots (up to 3) or fall back when nothing matched using the feed's tags
   const result = ranked.slice(0, MAX_TAGS_PER_ARTICLE);
-  if (result.length === 0 && input.sourceTags) {
-    for (const tag of input.sourceTags) {
-      if (isTaxonomyTag(tag) && !result.includes(tag)) {
+  if (result.length < MAX_TAGS_PER_ARTICLE && input.sourceTags) {
+    for (const tag of normalizeTaxonomyTags(input.sourceTags)) {
+      if (!result.includes(tag)) {
         result.push(tag);
         if (result.length >= MAX_TAGS_PER_ARTICLE) break;
       }

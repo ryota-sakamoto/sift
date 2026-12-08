@@ -1,7 +1,13 @@
-import type { Article, BackfillSummary, IngestSummary } from '../shared/types';
+import type { Article, BackfillSummary, FeedSource, IngestSummary } from '../shared/types';
 import { SiftKvStore } from './kv';
-import { fetchWithTimeout, hashArticleId, parseFeedXml } from './rss';
-import { deriveTags } from './tagger';
+import {
+  extractFeedTitle,
+  fetchWithTimeout,
+  hashArticleId,
+  parseFeedXml,
+  toFeedTaggingSamples,
+} from './rss';
+import { deriveTags, resolveFeedTags, type FeedTagger, type FeedTaggingSampleItem } from './tagger';
 import {
   buildRawExcerpt,
   estimateReadingTimeMin,
@@ -12,16 +18,22 @@ import { DEFAULT_INGEST_MAX_NEW_PER_RUN, type Env } from './types';
 
 export interface IngestDependencies {
   fetchFn?: typeof fetch;
+  feedTagger?: FeedTagger;
   maxNewPerRun?: number;
   fetchFullPageWhenShort?: boolean;
+}
+
+export interface BackfillDependencies {
+  fetchFn?: typeof fetch;
+  feedTagger?: FeedTagger;
 }
 
 const MIN_FEED_TEXT_CHARS_FOR_SKIP_PAGE_FETCH = 450;
 
 /**
- * Fetches all configured RSS/Atom feeds, deduplicates by canonical URL hash,
- * extracts clean text excerpts, reading times, snippets, and deterministic tags,
- * then updates KV articles and pools.
+ * Fetches all configured RSS/Atom feeds, auto-tags any untagged feeds via `feedTagger`,
+ * deduplicates articles by canonical URL hash, extracts clean excerpts/reading times/snippets/tags,
+ * and updates KV articles and pools.
  */
 export async function runIngestion(
   env: Env,
@@ -38,6 +50,9 @@ export async function runIngestion(
   const fetchFullPageWhenShort = deps.fetchFullPageWhenShort ?? true;
 
   const sources = await store.getSources();
+  const updatedSources: FeedSource[] = [...sources];
+  let sourcesModified = false;
+
   const summary: IngestSummary = {
     sourcesProcessed: 0,
     itemsDiscovered: 0,
@@ -48,8 +63,9 @@ export async function runIngestion(
   const addedArticles: Article[] = [];
 
   try {
-    for (const source of sources) {
+    for (let sourceIdx = 0; sourceIdx < updatedSources.length; sourceIdx++) {
       if (summary.newArticlesAdded >= maxNewPerRun) break;
+      let source = updatedSources[sourceIdx]!;
 
       let xml = '';
       try {
@@ -67,6 +83,23 @@ export async function runIngestion(
 
       const items = parseFeedXml(xml, source.url);
       summary.itemsDiscovered += items.length;
+
+      // Auto-derive tags for feeds that do not have tags assigned yet
+      if ((!source.tags || source.tags.length === 0) && items.length > 0) {
+        const inferredTags = await resolveFeedTags(
+          {
+            feedTitle: extractFeedTitle(xml) ?? source.name,
+            feedUrl: source.url,
+            items: toFeedTaggingSamples(items),
+          },
+          deps.feedTagger,
+        );
+        if (inferredTags.length > 0) {
+          source = { ...source, tags: inferredTags };
+          updatedSources[sourceIdx] = source;
+          sourcesModified = true;
+        }
+      }
 
       for (const item of items) {
         if (summary.newArticlesAdded >= maxNewPerRun) break;
@@ -123,6 +156,9 @@ export async function runIngestion(
       }
     }
   } finally {
+    if (sourcesModified) {
+      await store.putSources(updatedSources);
+    }
     if (addedArticles.length > 0) {
       await store.syncArticlePools(addedArticles);
     }
@@ -132,24 +168,84 @@ export async function runIngestion(
 }
 
 /**
- * Re-derives tags and summary snippets for all stored articles using their saved `rawExcerpt`
- * and current source tags, then rebuilds all KV pools cleanly.
+ * Auto-tags any untagged feeds via `feedTagger`, re-derives tags and summary snippets
+ * for all stored articles using their saved `rawExcerpt` and feed tags, and rebuilds all KV pools.
  */
-export async function runBackfill(env: Env): Promise<BackfillSummary> {
+export async function runBackfill(
+  env: Env,
+  deps: BackfillDependencies = {},
+): Promise<BackfillSummary> {
+  const fetchFn = deps.fetchFn ?? fetch;
   const store = new SiftKvStore(env.SIFT_KV);
   const [sources, existingArticles] = await Promise.all([
     store.getSources(),
     store.listAllArticles(),
   ]);
-  const sourceTagsByName = new Map(sources.map((s) => [s.name, s.tags]));
+
+  const articlesBySource = new Map<string, Article[]>();
+  for (const article of existingArticles) {
+    const list = articlesBySource.get(article.sourceName) ?? [];
+    list.push(article);
+    articlesBySource.set(article.sourceName, list);
+  }
 
   const summary: BackfillSummary = {
+    feedsTagged: 0,
     scanned: existingArticles.length,
     updated: 0,
     poolsRebuilt: false,
     errors: [],
   };
 
+  const nextSources: FeedSource[] = [];
+  for (const source of sources) {
+    if (source.tags && source.tags.length > 0) {
+      nextSources.push(source);
+      continue;
+    }
+
+    const storedForSource = articlesBySource.get(source.name) ?? [];
+    let samples: FeedTaggingSampleItem[] = storedForSource.slice(0, 15).map((art) => ({
+      title: art.title,
+      excerpt: art.rawExcerpt,
+    }));
+    let feedTitle = source.name;
+
+    if (samples.length === 0) {
+      try {
+        const res = await fetchWithTimeout(fetchFn, source.url, 8000);
+        if (res.ok) {
+          const xml = await res.text();
+          feedTitle = extractFeedTitle(xml) ?? source.name;
+          samples = toFeedTaggingSamples(parseFeedXml(xml, source.url));
+        }
+      } catch {
+        // Non-fatal: fall back to scoring feed name alone
+      }
+    }
+
+    const inferredTags = await resolveFeedTags(
+      {
+        feedTitle,
+        feedUrl: source.url,
+        items: samples,
+      },
+      deps.feedTagger,
+    );
+
+    if (inferredTags.length > 0) {
+      nextSources.push({ ...source, tags: inferredTags });
+      summary.feedsTagged++;
+    } else {
+      nextSources.push(source);
+    }
+  }
+
+  if (summary.feedsTagged > 0) {
+    await store.putSources(nextSources);
+  }
+
+  const sourceTagsByName = new Map(nextSources.map((s) => [s.name, s.tags]));
   const allArticles: Article[] = [];
 
   for (const article of existingArticles) {

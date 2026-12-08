@@ -13,11 +13,13 @@ import type { FeedSource } from '../../shared/types';
 import { runBackfill, runIngestion, type IngestDependencies } from '../ingest';
 import { SiftKvStore } from '../kv';
 import { canonicalizeUrl, validateFeedUrl } from '../rss';
+import type { FeedTagger } from '../tagger';
 import type { Env } from '../types';
 
 export interface ApiRouteOverrides {
   ingestDeps?: IngestDependencies;
   validateFetchFn?: typeof fetch;
+  feedTagger?: FeedTagger;
   now?: () => number;
   rng?: () => number;
 }
@@ -81,13 +83,19 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
     .post('/admin/ingest', zValidator('json', ingestBodySchema, formatZodError), async (c) => {
       const { maxNewPerRun } = c.req.valid('json');
       const summary = await runIngestion(c.env, {
+        ...(overrides.feedTagger ? { feedTagger: overrides.feedTagger } : {}),
         ...overrides.ingestDeps,
         ...(maxNewPerRun !== undefined ? { maxNewPerRun } : {}),
       });
       return c.json(summary, 200);
     })
     .post('/admin/backfill', async (c) => {
-      const summary = await runBackfill(c.env);
+      const fetchFn = overrides.ingestDeps?.fetchFn ?? overrides.validateFetchFn;
+      const feedTagger = overrides.feedTagger ?? overrides.ingestDeps?.feedTagger;
+      const summary = await runBackfill(c.env, {
+        ...(fetchFn ? { fetchFn } : {}),
+        ...(feedTagger ? { feedTagger } : {}),
+      });
       return c.json(summary, 200);
     })
     .get('/admin/sources', async (c) => {
@@ -113,7 +121,12 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
       zValidator('json', validateSourceBodySchema, formatZodError),
       async (c) => {
         const { url } = c.req.valid('json');
-        const result = await validateFeedUrl(url, overrides.validateFetchFn);
+        const result = await validateFeedUrl(
+          url,
+          overrides.validateFetchFn,
+          8000,
+          overrides.feedTagger,
+        );
         return c.json(result, result.valid ? 200 : 422);
       },
     )
@@ -127,7 +140,12 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
         return c.json({ error: 'A feed with this URL is already configured.' }, 409);
       }
 
-      const validation = await validateFeedUrl(url, overrides.validateFetchFn);
+      const validation = await validateFeedUrl(
+        url,
+        overrides.validateFetchFn,
+        8000,
+        overrides.feedTagger,
+      );
       if (!validation.valid) {
         return c.json(
           {
@@ -139,7 +157,9 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
       }
 
       const name = rawName || validation.feedTitle || extractHostname(url);
-      const source: FeedSource = tags && tags.length > 0 ? { name, url, tags } : { name, url };
+      const resolvedTags = tags && tags.length > 0 ? tags : validation.inferredTags;
+      const source: FeedSource =
+        resolvedTags && resolvedTags.length > 0 ? { name, url, tags: resolvedTags } : { name, url };
       const sources = [...existing, source];
       await store.putSources(sources);
 
@@ -151,6 +171,7 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
             feedTitle: validation.feedTitle,
             itemCount: validation.itemCount ?? 0,
             sampleTitle: validation.sampleTitle,
+            ...(validation.inferredTags ? { inferredTags: validation.inferredTags } : {}),
           },
         },
         201,
