@@ -1,8 +1,8 @@
-import { Theme } from '@radix-ui/themes';
 import { render, type RenderOptions } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { SWRConfig } from 'swr';
+import { ThemeProvider } from './theme';
 
 interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper'> {
   initialEntries?: string[];
@@ -22,9 +22,9 @@ export function renderWithProviders(
           shouldRetryOnError: false,
         }}
       >
-        <Theme appearance="light" accentColor="gray" grayColor="sand" radius="medium">
+        <ThemeProvider>
           <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
-        </Theme>
+        </ThemeProvider>
       </SWRConfig>
     );
   }

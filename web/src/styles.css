@@ -4,6 +4,16 @@ html,
 body {
   margin: 0;
   padding: 0;
+  background-color: #f9f9f8;
+}
+
+html.dark,
+html.dark body {
+  background-color: #111110;
+}
+
+.radix-themes {
+  min-height: 100vh;
   background-color: var(--gray-2);
 }
 
