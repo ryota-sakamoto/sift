@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type {
+  AddSourceResponse,
   Article,
   BackfillSummary,
   IngestSummary,
@@ -24,6 +25,26 @@ function makeArticle(overrides: Partial<Article> & { id: string }): Article {
     ...overrides,
   };
 }
+
+const mockValidateFetch: typeof fetch = async (input) => {
+  const url =
+    typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  if (url === 'https://broken.example.com/rss.xml') {
+    return new Response('Not Found', { status: 404 });
+  }
+  if (url === 'https://blog.example.com/') {
+    return new Response(
+      '<html><head><link rel="alternate" type="application/rss+xml" href="/rss.xml" /></head><body>Hello</body></html>',
+      { status: 200, headers: { 'Content-Type': 'text/html' } },
+    );
+  }
+  return new Response(
+    `<?xml version="1.0"?><rss version="2.0"><channel><title>Kernel Deep Dives</title>
+      <item><title>Inside epoll</title><link>https://blog.example.com/epoll</link><description>Details</description></item>
+    </channel></rss>`,
+    { status: 200, headers: { 'Content-Type': 'application/rss+xml' } },
+  );
+};
 
 describe('Sift API & KV Pool behavior', () => {
   it('draws random articles with filters, cooldown TTLs, exclude list, and unique sources', async () => {
@@ -243,5 +264,70 @@ describe('Sift API & KV Pool behavior', () => {
     const backfillSummary = (await backfillRes.json()) as BackfillSummary;
     expect(backfillSummary.scanned).toBe(2);
     expect(backfillSummary.poolsRebuilt).toBe(true);
+  });
+
+  it('validates RSS/Atom feeds before adding via POST /api/admin/sources', async () => {
+    const mockKv = new MemoryKVNamespace();
+    const store = new SiftKvStore(mockKv.asKVNamespace());
+    await store.putSources([{ name: 'Existing', url: 'https://existing.example.com/rss.xml' }]);
+
+    const app = createApp({ validateFetchFn: mockValidateFetch });
+    const env: Env = { SIFT_KV: mockKv.asKVNamespace() };
+
+    // 1. 404 feed rejected with 422 and not saved
+    const badRes = await app.request(
+      '/api/admin/sources',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://broken.example.com/rss.xml' }),
+      },
+      env,
+    );
+    expect(badRes.status).toBe(422);
+    expect(await store.getSources()).toHaveLength(1);
+
+    // 2. HTML homepage rejected with 422 and returns discovered suggestedUrl
+    const htmlRes = await app.request(
+      '/api/admin/sources',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://blog.example.com/' }),
+      },
+      env,
+    );
+    expect(htmlRes.status).toBe(422);
+    const htmlBody = (await htmlRes.json()) as { suggestedUrl?: string };
+    expect(htmlBody.suggestedUrl).toBe('https://blog.example.com/rss.xml');
+
+    // 3. Valid RSS feed added with auto-detected feed title when name omitted
+    const okRes = await app.request(
+      '/api/admin/sources',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://blog.example.com/rss.xml', tags: ['linux'] }),
+      },
+      env,
+    );
+    expect(okRes.status).toBe(201);
+    const okBody = (await okRes.json()) as AddSourceResponse;
+    expect(okBody.source.name).toBe('Kernel Deep Dives');
+    expect(okBody.source.tags).toEqual(['linux']);
+    expect(okBody.validation.itemCount).toBe(1);
+    expect(okBody.sources).toHaveLength(2);
+
+    // 4. Duplicate URL rejected with 409
+    const dupRes = await app.request(
+      '/api/admin/sources',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://blog.example.com/rss.xml' }),
+      },
+      env,
+    );
+    expect(dupRes.status).toBe(409);
   });
 });

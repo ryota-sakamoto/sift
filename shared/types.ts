@@ -56,3 +56,22 @@ export interface BackfillSummary {
   poolsRebuilt: boolean;
   errors: string[];
 }
+
+export interface FeedValidationResult {
+  valid: boolean;
+  error?: string;
+  suggestedUrl?: string;
+  feedTitle?: string;
+  itemCount?: number;
+  sampleTitle?: string;
+}
+
+export interface AddSourceResponse {
+  source: FeedSource;
+  sources: FeedSource[];
+  validation: {
+    feedTitle?: string;
+    itemCount: number;
+    sampleTitle?: string;
+  };
+}

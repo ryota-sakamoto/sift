@@ -33,7 +33,14 @@ import {
 } from 'lucide-react';
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { fetchSources, saveSources, triggerBackfill, triggerIngest } from '../api';
+import {
+  addSource,
+  ApiError,
+  fetchSources,
+  saveSources,
+  triggerBackfill,
+  triggerIngest,
+} from '../api';
 import { TopBar } from '../components/TopBar';
 
 export function AdminPage() {
@@ -44,6 +51,8 @@ export function AdminPage() {
   const [newName, setNewName] = useState('');
   const [newUrl, setNewUrl] = useState('');
   const [newTags, setNewTags] = useState<TaxonomyTag[]>([]);
+  const [addedNotice, setAddedNotice] = useState<string | null>(null);
+  const [suggestedUrl, setSuggestedUrl] = useState<string | null>(null);
 
   const [maxNewPerRun, setMaxNewPerRun] = useState('50');
   const [isIngesting, setIsIngesting] = useState(false);
@@ -89,38 +98,39 @@ export function AdminPage() {
   const handleAddSource = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    setAddedNotice(null);
+    setSuggestedUrl(null);
 
     const trimmedName = newName.trim();
     const trimmedUrl = newUrl.trim();
 
-    if (!trimmedName) {
-      setError('Feed name is required.');
-      return;
-    }
     if (!/^https?:\/\//i.test(trimmedUrl)) {
       setError('Feed URL must start with http:// or https://.');
       return;
     }
-    if (sources.some((s) => s.url.trim().toLowerCase() === trimmedUrl.toLowerCase())) {
-      setError('A feed with this URL is already configured.');
-      return;
-    }
 
-    const added: FeedSource =
-      newTags.length > 0
-        ? { name: trimmedName, url: trimmedUrl, tags: newTags }
-        : { name: trimmedName, url: trimmedUrl };
-
-    const nextSources = [...sources, added];
     setIsSaving(true);
     try {
-      const saved = await saveSources(nextSources);
-      setSources(saved.sources);
+      const result = await addSource({
+        ...(trimmedName ? { name: trimmedName } : {}),
+        url: trimmedUrl,
+        ...(newTags.length > 0 ? { tags: newTags } : {}),
+      });
+      setSources(result.sources);
       setNewName('');
       setNewUrl('');
       setNewTags([]);
+      const latest = result.validation.sampleTitle
+        ? ` (latest: "${result.validation.sampleTitle}")`
+        : '';
+      setAddedNotice(
+        `Added "${result.source.name}" — verified ${result.validation.itemCount} feed items${latest}.`,
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save feed source');
+      if (err instanceof ApiError && err.suggestedUrl) {
+        setSuggestedUrl(err.suggestedUrl);
+      }
+      setError(err instanceof Error ? err.message : 'Failed to validate and save feed source');
     } finally {
       setIsSaving(false);
     }
@@ -199,17 +209,43 @@ export function AdminPage() {
                 <Callout.Icon>
                   <AlertCircle size={16} />
                 </Callout.Icon>
-                <Flex align="center" justify="between" gap="3" style={{ width: '100%' }}>
+                <Flex
+                  align="center"
+                  justify="between"
+                  gap="3"
+                  wrap="wrap"
+                  style={{ width: '100%' }}
+                >
                   <Callout.Text>{error}</Callout.Text>
-                  <Button
-                    type="button"
-                    size="1"
-                    variant="ghost"
-                    color="red"
-                    onClick={() => setError(null)}
-                  >
-                    Dismiss
-                  </Button>
+                  <Flex align="center" gap="2">
+                    {suggestedUrl && (
+                      <Button
+                        type="button"
+                        size="1"
+                        variant="soft"
+                        color="red"
+                        onClick={() => {
+                          setNewUrl(suggestedUrl);
+                          setSuggestedUrl(null);
+                          setError(null);
+                        }}
+                      >
+                        Use discovered URL
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="1"
+                      variant="ghost"
+                      color="red"
+                      onClick={() => {
+                        setError(null);
+                        setSuggestedUrl(null);
+                      }}
+                    >
+                      Dismiss
+                    </Button>
+                  </Flex>
                 </Flex>
               </Callout.Root>
             )}
@@ -319,19 +355,6 @@ export function AdminPage() {
                 <Flex direction="column" gap="3">
                   <Grid columns={{ initial: '1', sm: '2' }} gap="3">
                     <Flex direction="column" gap="1">
-                      <Text as="label" htmlFor="feed-name" size="1" weight="medium" color="gray">
-                        Display Name
-                      </Text>
-                      <TextField.Root
-                        id="feed-name"
-                        type="text"
-                        placeholder="e.g. Julia Evans"
-                        value={newName}
-                        onChange={(e) => setNewName(e.target.value)}
-                        disabled={isSaving}
-                      />
-                    </Flex>
-                    <Flex direction="column" gap="1">
                       <Text as="label" htmlFor="feed-url" size="1" weight="medium" color="gray">
                         Feed URL
                       </Text>
@@ -341,6 +364,19 @@ export function AdminPage() {
                         placeholder="https://example.com/feed.xml"
                         value={newUrl}
                         onChange={(e) => setNewUrl(e.target.value)}
+                        disabled={isSaving}
+                      />
+                    </Flex>
+                    <Flex direction="column" gap="1">
+                      <Text as="label" htmlFor="feed-name" size="1" weight="medium" color="gray">
+                        Display Name (optional)
+                      </Text>
+                      <TextField.Root
+                        id="feed-name"
+                        type="text"
+                        placeholder="Auto-detected from feed title"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
                         disabled={isSaving}
                       />
                     </Flex>
@@ -375,9 +411,18 @@ export function AdminPage() {
                   <Box pt="1">
                     <Button type="submit" size="2" variant="solid" highContrast disabled={isSaving}>
                       <Plus size={14} />
-                      {isSaving ? 'Saving…' : 'Add Feed'}
+                      {isSaving ? 'Validating & adding…' : 'Validate & Add Feed'}
                     </Button>
                   </Box>
+
+                  {addedNotice && (
+                    <Callout.Root color="green" size="1">
+                      <Callout.Icon>
+                        <CheckCircle2 size={15} />
+                      </Callout.Icon>
+                      <Callout.Text>{addedNotice}</Callout.Text>
+                    </Callout.Root>
+                  )}
                 </Flex>
               </form>
             </Card>

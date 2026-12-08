@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalizeUrl, hashArticleId, parseFeedXml } from './rss';
+import {
+  canonicalizeUrl,
+  discoverFeedUrlFromHtml,
+  extractFeedTitle,
+  hashArticleId,
+  parseFeedXml,
+} from './rss';
 
 describe('RSS & Atom parsing', () => {
   it('parses RSS 2.0 items with CDATA and content:encoded', () => {
@@ -53,5 +59,15 @@ describe('RSS & Atom parsing', () => {
     expect(a).toBe(b);
     expect(await hashArticleId(a)).toBe(await hashArticleId(b));
     expect((await hashArticleId(a)).length).toBe(16);
+  });
+
+  it('extracts feed title without picking item title and discovers alternate feed links in HTML', () => {
+    const rss = `<rss><channel><title>Systems Blog</title><item><title>First Post</title></item></channel></rss>`;
+    expect(extractFeedTitle(rss)).toBe('Systems Blog');
+
+    const html = `<html><head><link rel="alternate" type="application/atom+xml" href="/feed.xml" /></head></html>`;
+    expect(discoverFeedUrlFromHtml(html, 'https://example.org/blog')).toBe(
+      'https://example.org/feed.xml',
+    );
   });
 });

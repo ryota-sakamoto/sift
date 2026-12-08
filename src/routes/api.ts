@@ -9,6 +9,7 @@ import {
 import type { EraFilter, FeedSource, LengthFilter } from '../../shared/types';
 import { runBackfill, runIngestion, type IngestDependencies } from '../ingest';
 import { SiftKvStore } from '../kv';
+import { canonicalizeUrl, validateFeedUrl } from '../rss';
 import { DEFAULT_COOLDOWN_TTL_SECONDS, type Env } from '../types';
 
 const VALID_LENGTHS: ReadonlySet<LengthFilter> = new Set(['any', 'quick', 'medium', 'deep']);
@@ -16,6 +17,7 @@ const VALID_ERAS: ReadonlySet<EraFilter> = new Set(['any', 'recent', 'classic'])
 
 export interface ApiRouteOverrides {
   ingestDeps?: IngestDependencies;
+  validateFetchFn?: typeof fetch;
   now?: () => number;
   rng?: () => number;
 }
@@ -160,6 +162,114 @@ export function createApiRouter(overrides: ApiRouteOverrides = {}) {
     const store = new SiftKvStore(c.env.SIFT_KV);
     const sources = await store.getSources();
     return c.json({ sources });
+  });
+
+  api.post('/admin/sources/validate', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ valid: false, error: 'Invalid JSON body' }, 400);
+    }
+
+    const url =
+      body &&
+      typeof body === 'object' &&
+      'url' in body &&
+      typeof (body as { url: unknown }).url === 'string'
+        ? (body as { url: string }).url.trim()
+        : '';
+
+    if (!url) {
+      return c.json({ valid: false, error: 'Feed URL is required.' }, 400);
+    }
+
+    const result = await validateFeedUrl(url, overrides.validateFetchFn);
+    return c.json(result, result.valid ? 200 : 422);
+  });
+
+  api.post('/admin/sources', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+
+    if (!body || typeof body !== 'object') {
+      return c.json({ error: 'Expected { name?, url, tags? }' }, 400);
+    }
+
+    const rawName =
+      typeof (body as { name?: unknown }).name === 'string'
+        ? (body as { name: string }).name.trim()
+        : '';
+    const url =
+      typeof (body as { url?: unknown }).url === 'string'
+        ? (body as { url: string }).url.trim()
+        : '';
+
+    if (!url) {
+      return c.json({ error: 'Feed URL is required.' }, 400);
+    }
+
+    const store = new SiftKvStore(c.env.SIFT_KV);
+    const existing = await store.getSources();
+    const canonicalTarget = canonicalizeUrl(url);
+    if (existing.some((s) => canonicalizeUrl(s.url) === canonicalTarget)) {
+      return c.json({ error: 'A feed with this URL is already configured.' }, 409);
+    }
+
+    const validation = await validateFeedUrl(url, overrides.validateFetchFn);
+    if (!validation.valid) {
+      return c.json(
+        {
+          error: validation.error ?? 'Feed validation failed.',
+          ...(validation.suggestedUrl ? { suggestedUrl: validation.suggestedUrl } : {}),
+        },
+        422,
+      );
+    }
+
+    const rawTags = (body as { tags?: unknown }).tags;
+    let tags: TaxonomyTag[] | undefined;
+    if (Array.isArray(rawTags)) {
+      tags = [];
+      for (const rawTag of rawTags) {
+        if (typeof rawTag !== 'string') continue;
+        const norm = rawTag.trim().toLowerCase();
+        if (isTaxonomyTag(norm) && !tags.includes(norm)) {
+          tags.push(norm);
+          if (tags.length >= MAX_TAGS_PER_ARTICLE) break;
+        }
+      }
+    }
+
+    const fallbackHost = (() => {
+      try {
+        return new URL(url).hostname.replace(/^www\./, '');
+      } catch {
+        return url;
+      }
+    })();
+
+    const name = rawName || validation.feedTitle || fallbackHost;
+    const source: FeedSource = tags && tags.length > 0 ? { name, url, tags } : { name, url };
+    const sources = [...existing, source];
+    await store.putSources(sources);
+
+    return c.json(
+      {
+        source,
+        sources,
+        validation: {
+          feedTitle: validation.feedTitle,
+          itemCount: validation.itemCount ?? 0,
+          sampleTitle: validation.sampleTitle,
+        },
+      },
+      201,
+    );
   });
 
   api.put('/admin/sources', async (c) => {

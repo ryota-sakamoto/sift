@@ -1,3 +1,4 @@
+import type { FeedValidationResult } from '../shared/types';
 import { decodeHtmlEntities, stripHtmlToText } from './text';
 
 export interface ParsedFeedItem {
@@ -228,4 +229,124 @@ export function parseFeedXml(xml: string, feedUrl?: string): ParsedFeedItem[] {
   }
 
   return items;
+}
+
+/**
+ * Extracts the top-level feed <title> from RSS <channel> or Atom <feed> XML (excluding item/entry titles).
+ */
+export function extractFeedTitle(xml: string): string | undefined {
+  if (!xml) return undefined;
+  const beforeItems = xml.split(/<(?:item|entry)\b/i)[0] ?? xml;
+  const raw = extractTagContent(beforeItems, ['title']);
+  const cleaned = stripHtmlToText(raw).trim();
+  return cleaned || undefined;
+}
+
+/**
+ * Looks for an RSS/Atom `<link rel="alternate" type="application/rss+xml|atom+xml" href="...">` in HTML.
+ */
+export function discoverFeedUrlFromHtml(html: string, pageUrl: string): string | undefined {
+  if (!html) return undefined;
+  const linkRegex = /<link\b([^>]*?)\/?>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = linkRegex.exec(html)) !== null) {
+    const attrs = match[1] ?? '';
+    const isAlternate = /\brel\s*=\s*(?:"[^"]*\balternate\b[^"]*"|'[^']*\balternate\b[^']*')/i.test(
+      attrs,
+    );
+    const isFeedType =
+      /\btype\s*=\s*(?:"application\/(?:rss|atom)\+xml"|'application\/(?:rss|atom)\+xml')/i.test(
+        attrs,
+      );
+    if (!isAlternate || !isFeedType) continue;
+
+    const hrefMatch = attrs.match(/\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const href = hrefMatch?.[1] ?? hrefMatch?.[2];
+    if (href) {
+      const resolved = resolveUrl(decodeHtmlEntities(href), pageUrl);
+      if (/^https?:\/\//i.test(resolved)) {
+        return resolved;
+      }
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Fetches a feed URL with a bounded timeout and verifies it parses into valid RSS/Atom items.
+ */
+export async function validateFeedUrl(
+  rawUrl: string,
+  fetchFn: typeof fetch = fetch,
+  timeoutMs = 8000,
+): Promise<FeedValidationResult> {
+  const url = rawUrl.trim();
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    return { valid: false, error: 'Invalid URL format.' };
+  }
+
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    return { valid: false, error: 'Feed URL must use http:// or https://.' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetchFn(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'SiftArticleRandomizer/1.0 (+https://github.com/ryota-sakamoto/sift)',
+        Accept:
+          'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, text/html;q=0.5, */*;q=0.3',
+      },
+    });
+  } catch (err) {
+    const msg =
+      err instanceof Error && err.name === 'AbortError'
+        ? `Timed out after ${Math.round(timeoutMs / 1000)}s fetching feed.`
+        : `Could not fetch feed: ${err instanceof Error ? err.message : String(err)}`;
+    return { valid: false, error: msg };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    return { valid: false, error: `Feed returned HTTP ${response.status}.` };
+  }
+
+  let body: string;
+  try {
+    body = await response.text();
+  } catch (err) {
+    return {
+      valid: false,
+      error: `Failed to read response body: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  const items = parseFeedXml(body, url);
+  if (items.length === 0) {
+    const suggestedUrl = discoverFeedUrlFromHtml(body, url);
+    return {
+      valid: false,
+      error: suggestedUrl
+        ? `This URL is not an RSS/Atom feed, but a feed link was found at ${suggestedUrl}.`
+        : 'URL did not contain any valid RSS 2.0 or Atom items.',
+      ...(suggestedUrl ? { suggestedUrl } : {}),
+    };
+  }
+
+  return {
+    valid: true,
+    feedTitle: extractFeedTitle(body),
+    itemCount: items.length,
+    sampleTitle: items[0]?.title,
+  };
 }

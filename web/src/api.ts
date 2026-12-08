@@ -1,5 +1,6 @@
-import type { ArticleStatus } from '@shared/taxonomy';
+import type { ArticleStatus, TaxonomyTag } from '@shared/taxonomy';
 import type {
+  AddSourceResponse,
   BackfillSummary,
   BookmarksResponse,
   FeedSource,
@@ -9,16 +10,30 @@ import type {
   UpdateStatusResponse,
 } from '@shared/types';
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly suggestedUrl?: string;
+
+  constructor(message: string, status: number, suggestedUrl?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.suggestedUrl = suggestedUrl;
+  }
+}
+
 async function handleJsonResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
+    let suggestedUrl: string | undefined;
     try {
-      const err = (await res.json()) as { error?: string };
+      const err = (await res.json()) as { error?: string; suggestedUrl?: string };
       if (err?.error) message = err.error;
+      if (err?.suggestedUrl) suggestedUrl = err.suggestedUrl;
     } catch {
       // ignore non-json errors
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status, suggestedUrl);
   }
   return (await res.json()) as T;
 }
@@ -59,6 +74,19 @@ export async function fetchBookmarks(signal?: AbortSignal): Promise<BookmarksRes
 export async function fetchSources(signal?: AbortSignal): Promise<{ sources: FeedSource[] }> {
   const res = await fetch('/api/admin/sources', { signal });
   return handleJsonResponse<{ sources: FeedSource[] }>(res);
+}
+
+export async function addSource(input: {
+  name?: string;
+  url: string;
+  tags?: TaxonomyTag[];
+}): Promise<AddSourceResponse> {
+  const res = await fetch('/api/admin/sources', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return handleJsonResponse<AddSourceResponse>(res);
 }
 
 export async function saveSources(sources: FeedSource[]): Promise<{ sources: FeedSource[] }> {
